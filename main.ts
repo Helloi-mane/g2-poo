@@ -6,11 +6,10 @@ import {
   mercado,
   comida
 } from "./classes.ts";
-import { VendedorService } from "./vendedorService.ts";
+import { VendedorService, ResultadoOperacao } from "./vendedorService.ts";
 
 const rl = createInterface({ input, output });
 
-// 1. Inicializa o estado em memória do mercado limpo
 const estadoMercado: mercado = {
   usuarios: [],
   produtos: []
@@ -18,18 +17,16 @@ const estadoMercado: mercado = {
 
 const service = new VendedorService(estadoMercado);
 
-// Usuário logado atual (enquanto a tela de login do grupo não é integrada)
 const vendedorLogado = new usuario("Vendedor", "00000000000", "1234");
 estadoMercado.usuarios.push(vendedorLogado);
 
-// ==========================================
-// FUNÇÕES AUXILIARES DO MENU
-// ==========================================
+// Helper visual para padronizar o feedback no terminal
+function exibirFeedback(res: ResultadoOperacao<unknown>) {
+  console.log(res.sucesso ? `\n${res.mensagem}` : `\n ${res.mensagem}`);
+}
 
 function listarMeusProdutos() {
-  const meus = estadoMercado.produtos.filter(
-    p => p.vendedor.id_user === vendedorLogado.id_user
-  );
+  const meus = service.listarMeusProdutos(vendedorLogado.id_user);
   console.log("\n--- SEUS PRODUTOS CADASTRADOS ---");
   if (meus.length === 0) {
     console.log("Nenhum produto cadastrado.");
@@ -55,7 +52,7 @@ async function escolherProduto() {
 }
 
 function listarReservas() {
-  const reservas = service.listarReservasRecebidas(vendedorLogado);
+  const reservas = service.listarReservasRecebidas(vendedorLogado.id_user);
   console.log("\n--- RESERVAS RECEBIDAS ---");
   if (reservas.length === 0) {
     console.log("Nenhuma reserva pendente ou em andamento.");
@@ -79,10 +76,6 @@ async function escolherReserva() {
   return reservas[indice];
 }
 
-// ==========================================
-// LOOP PRINCIPAL DO MENU DO VENDEDOR
-// ==========================================
-
 async function menuPrincipal() {
   let rodando = true;
 
@@ -101,6 +94,7 @@ async function menuPrincipal() {
     console.log("9. Aceitar reserva");
     console.log("10. Recusar / Cancelar reserva");
     console.log("11. Marcar reserva como retirada");
+    console.log("12. Resumo do painel (Dashboard)");
     console.log("0. Sair");
 
     const opcao = await rl.question("\nEscolha uma opção: ");
@@ -116,17 +110,16 @@ async function menuPrincipal() {
         const tipo = ehComida ? await rl.question("Tipo de comida (ex: Doce, Salgado): ") : undefined;
         const local = await rl.question("Ponto de venda no campus: ");
 
-        const novo = vendedorLogado.criar_produto(
+        const res = service.cadastrarProduto(vendedorLogado.id_user, {
           nome,
           preco,
-          qtd,
-          new horario(hIni, 0),
-          new horario(hFim, 0),
+          quantidade: qtd,
+          horario_inicio: new horario(hIni, 0),
+          horario_final: new horario(hFim, 0),
+          ponto_venda: local,
           tipo
-        );
-        service.definirPontoVenda(vendedorLogado, novo, local);
-        estadoMercado.produtos.push(novo);
-        console.log(`Produto "${novo.nome}" cadastrado com sucesso!`);
+        });
+        exibirFeedback(res);
         break;
       }
 
@@ -144,28 +137,26 @@ async function menuPrincipal() {
           ? await rl.question(`Novo tipo (${prod.tipo}): `)
           : undefined;
 
-        service.editarProduto(vendedorLogado, prod, {
+        const res = service.editarProduto(vendedorLogado.id_user, prod.id_produto, {
           nome: novoNome.trim() || undefined,
           preco: novoPrecoStr.trim() ? Number(novoPrecoStr) : undefined,
           tipo: novoTipo?.trim() || undefined
         });
-        console.log("Produto atualizado!");
+        exibirFeedback(res);
         break;
       }
 
       case "4": {
         const prod = await escolherProduto();
         if (!prod) break;
-        service.alternarPausa(vendedorLogado, prod);
-        console.log(`Produto agora está ${prod.pausado ? "PAUSADO" : "ATIVO"}!`);
+        exibirFeedback(service.alternarPausa(vendedorLogado.id_user, prod.id_produto));
         break;
       }
 
       case "5": {
         const prod = await escolherProduto();
         if (!prod) break;
-        const ok = service.removerProduto(vendedorLogado, prod);
-        console.log(ok ? "Produto removido!" : "Não foi possível remover.");
+        exibirFeedback(service.removerProduto(vendedorLogado.id_user, prod.id_produto));
         break;
       }
 
@@ -173,8 +164,7 @@ async function menuPrincipal() {
         const prod = await escolherProduto();
         if (!prod) break;
         const novaQtd = Number(await rl.question(`Nova quantidade em estoque (atual: ${prod.quantidade}): `));
-        const ok = service.atualizarEstoque(vendedorLogado, prod, novaQtd);
-        console.log(ok ? "Estoque atualizado!" : "Quantidade inválida.");
+        exibirFeedback(service.atualizarEstoque(vendedorLogado.id_user, prod.id_produto, novaQtd));
         break;
       }
 
@@ -182,8 +172,7 @@ async function menuPrincipal() {
         const prod = await escolherProduto();
         if (!prod) break;
         const local = await rl.question(`Novo ponto de venda no campus (atual: ${prod.ponto_venda}): `);
-        const ok = service.definirPontoVenda(vendedorLogado, prod, local);
-        console.log(ok ? "Ponto de venda atualizado!" : "Local inválido.");
+        exibirFeedback(service.definirPontoVenda(vendedorLogado.id_user, prod.id_produto, local));
         break;
       }
 
@@ -195,24 +184,33 @@ async function menuPrincipal() {
       case "9": {
         const res = await escolherReserva();
         if (!res) break;
-        service.aceitarReserva(vendedorLogado, res);
-        console.log("Reserva aceita! Combine a retirada com o comprador.");
+        exibirFeedback(service.aceitarReserva(vendedorLogado.id_user, res.id_transaction));
         break;
       }
 
       case "10": {
         const res = await escolherReserva();
         if (!res) break;
-        service.recusarOuCancelarReserva(vendedorLogado, res);
-        console.log("Reserva recusada/cancelada e estoque devolvido!");
+        exibirFeedback(service.recusarOuCancelarReserva(vendedorLogado.id_user, res.id_transaction));
         break;
       }
 
       case "11": {
         const res = await escolherReserva();
         if (!res) break;
-        service.marcarComoRetirada(vendedorLogado, res);
-        console.log(`Produto entregue! Total de vendas realizadas: ${vendedorLogado.numero_de_vendas}`);
+        exibirFeedback(service.marcarComoRetirada(vendedorLogado.id_user, res.id_transaction));
+        break;
+      }
+
+      case "12": {
+        const res = service.obterResumoDashboard(vendedorLogado.id_user);
+        if (res.sucesso && res.dados) {
+          console.log("\n--- RESUMO DO VENDEDOR ---");
+          console.log(`Total de anúncios: ${res.dados.totalProdutos}`);
+          console.log(`Ativos: ${res.dados.produtosAtivos} | Pausados: ${res.dados.produtosPausados}`);
+          console.log(`Reservas pendentes: ${res.dados.reservasPendentes} | Aceitas: ${res.dados.reservasAceitas}`);
+          console.log(`Vendas concluídas: ${res.dados.vendasConcluidas}`);
+        }
         break;
       }
 
@@ -223,7 +221,7 @@ async function menuPrincipal() {
       }
 
       default:
-        console.log(" Opção inválida.");
+        console.log("Opção inválida.");
     }
   }
 
