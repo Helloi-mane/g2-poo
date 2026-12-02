@@ -1,0 +1,111 @@
+@import "tailwindcss";
+@import "@fontsource-variable/plus-jakarta-sans";
+
+/*
+ * Design tokens do Unifood — inspirados no iFood.
+ * Cada token vira uma utility do Tailwind (ex.: --color-primaria -> bg-primaria, text-primaria).
+ */
+@theme {
+  --font-sans: "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  /* Marca */
+  --color-primaria: #ea1d2c;          /* vermelho iFood: botões, destaques, texto grande */
+  --color-primaria-forte: #c8101e;    /* hover / pressionado */
+  --color-primaria-texto: #d3101f;    /* texto vermelho pequeno (contraste AA) */
+  --color-primaria-suave: #fdecee;    /* fundo de chips/badges selecionados */
+
+  /* Neutros */
+  --color-fundo: #ffffff;
+  --color-superficie: #f7f7f7;
+  --color-superficie-2: #f2f2f2;
+  --color-borda: #ededed;
+  --color-borda-forte: #dcdcdc;
+  --color-titulo: #1a1a1a;
+  --color-texto: #3e3e3e;
+  --color-secundario: #717171;
+  --color-desabilitado: #a6a6a6;
+
+  /* Apoio / status */
+  --color-sucesso: #2e9e5b;
+  --color-sucesso-suave: #e7f5ec;
+  --color-alerta: #b7791f;
+  --color-alerta-suave: #fdf3e1;
+  --color-estrela: #e7a74e;
+  --color-info: #2c6fd1;
+  --color-info-suave: #e8f0fb;
+  --color-neutro-suave: #efefef;
+
+  --radius-campo: 8px;
+  --radius-card: 12px;
+  --radius-sheet: 20px;
+
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04), 0 2px 8px rgb(0 0 0 / 0.06);
+  --shadow-flutuante: 0 -4px 24px rgb(0 0 0 / 0.08);
+  --shadow-sheet: 0 -8px 40px rgb(0 0 0 / 0.16);
+
+  --breakpoint-xs: 380px;
+
+  --animate-shimmer: shimmer 1.4s ease-in-out infinite;
+  --animate-entrar-toast: entrar-toast 260ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  @keyframes entrar-toast {
+    from { opacity: 0; transform: translateY(-14px) scale(0.97); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes shimmer {
+    0% { background-position: -200% 0; }
+    100% { background-position: 200% 0; }
+  }
+}
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+    text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-fundo text-texto font-sans antialiased;
+    font-size: 16px;
+    line-height: 1.45;
+    overscroll-behavior-y: none;
+  }
+  h1, h2, h3, h4 {
+    @apply text-titulo;
+    text-wrap: balance;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-primaria);
+    outline-offset: 2px;
+  }
+  input, textarea, select, button {
+    font: inherit;
+  }
+  /* evita zoom automático do iOS ao focar inputs */
+  input, textarea, select {
+    font-size: 16px;
+  }
+}
+
+@utility sem-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}
+
+@utility pb-seguro {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+@utility pt-seguro {
+  padding-top: env(safe-area-inset-top);
+}
+
+@utility pressionavel {
+  transition: transform 120ms ease, background-color 150ms ease, opacity 150ms ease;
+  &:active:not(:disabled) { transform: scale(0.97); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
