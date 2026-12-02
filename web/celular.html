@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Unifood — pré-visualização celular</title>
+    <!-- Ferramenta de desenvolvimento: abre o app numa moldura de 390×844 (iPhone 14).
+         Acesse http://localhost:5173/celular.html com `npm run dev`. Não entra no build. -->
+    <style>
+      body { margin: 0; min-height: 100vh; display: flex; gap: 32px; align-items: flex-start; justify-content: center; background: #1a1a1a; font-family: system-ui; padding: 12px; box-sizing: border-box; }
+      iframe { width: 390px; height: 844px; border: 0; border-radius: 28px; background: #fff; box-shadow: 0 0 0 10px #000, 0 20px 60px rgb(0 0 0 / 0.5); transform-origin: top center; }
+    </style>
+  </head>
+  <body>
+    <iframe id="tela" title="App no celular"></iframe>
+    <script>
+      const rota = new URLSearchParams(location.search).get("rota") ?? "/";
+      const tela = document.getElementById("tela");
+      tela.src = rota;
+      // reduz a moldura para caber em telas baixas
+      const ajustar = () => {
+        const e = Math.min(1, (innerHeight - 24) / 844);
+        tela.style.transform = `scale(${e})`;
+        tela.style.marginBottom = `${-844 * (1 - e)}px`;
+      };
+      addEventListener("resize", ajustar);
+      ajustar();
+    </script>
+  </body>
+</html>
