@@ -199,8 +199,8 @@ class sqliteBanco{
 class sqliteUsuarioRepositorio{
     constructor(private readonly banco:sqliteBanco){}//recebe o banco
     salvar(m:mercado){
-        this.banco.db.exec('BEGIN');
-        try{
+        //a transação é aberta por salvar_mercado_sqlite (um BEGIN aqui dentro daria erro)
+        {
             this.banco.db.exec('DELETE FROM usuarios');//apaga todos os dados da tabela usuarios para evitar repetições
             const inserir = this.banco.db.prepare('INSERT INTO usuarios(id_user, nome, email, senha_hash, salt, numero_telefone, numero_de_compras, numero_de_vendas) VALUES(:id_user, :nome, :email, :senha_hash, :salt, :numero_telefone,:numero_de_compras,:numero_de_vendas)');
             for(const u of m.usuarios){
@@ -214,10 +214,7 @@ class sqliteUsuarioRepositorio{
                     numero_de_compras:u.numero_de_compras,
                     numero_de_vendas:u.numero_de_vendas
                 });
-            }this.banco.db.exec('COMMIT');
-        } catch(e){//se deu algum erro em apagar a tabela, volta pq deu ruim. Pode ser que transacoes tenha algum dado que esteja conectado com usuarios
-            this.banco.db.exec('ROLLBACK');
-            throw e;
+            }
         }
     }
     carregar():usuariodata[]{
@@ -346,19 +343,17 @@ class horario{
         this.horas = horas;
         this.minutos = minutos;
     };
+
+    // Quantos minutos se passaram desde a meia-noite. Ex.: 10:30 -> 630
+    // Serve para comparar horários com < e >, que não funcionam direto entre objetos
+    em_minutos():number{
+        return this.horas * 60 + this.minutos;
+    }
 }
 
-interface produto{
-    id_produto:string;
-    nome:string;
-    preco:number;
-    vendedor:usuario;
-    quantidade:number;
-    horario_inicio:horario;
-    horario_final:horario;
-}
-
-class geral implements produto{
+// Murilo: troquei pra classe abstrata, ela guarda o que todo produto tem em comum.
+// É abstrata, então não dá pra fazer "new produto(...)" -- só "new geral(...)" ou "new comida(...)".
+abstract class produto{
     id_produto:string;
     nome:string;
     preco:number;
@@ -368,14 +363,14 @@ class geral implements produto{
     horario_final:horario;
 
     constructor(
-    nome:string,
-    preco:number,
-    vendedor:usuario,
-    quantidade:number,
-    horario_inicio:horario,
-    horario_final:horario,
-    id_produto?:string)//só é usado se vier do banco
-
+        nome:string,
+        preco:number,
+        vendedor:usuario,
+        quantidade:number,
+        horario_inicio:horario,
+        horario_final:horario,
+        id_produto?:string//só é usado se vier do banco
+    )
     {
         this.id_produto = id_produto ?? crypto.randomUUID();
         this.nome = nome;
@@ -385,19 +380,39 @@ class geral implements produto{
         this.horario_inicio = horario_inicio;
         this.horario_final = horario_final;
     }
+
+    esta_disponivel(hora: horario): boolean {
+
+        if ((this.quantidade > 0) && (this.horario_inicio.em_minutos() <= hora.em_minutos()) && (this.horario_final.em_minutos() > hora.em_minutos()))
+            return true
+
+        else
+            return false
+    }
 }
-class comida implements produto{
-    id_produto: string;
-    nome:string;
-    preco:number;
-    vendedor:usuario;
-    quantidade:number;
-    horario_inicio:horario;
-    horario_final:horario;
+
+// Produto que não é comida: não tem nada além do que herda da mãe
+class geral extends produto{
+    constructor(
+        nome:string,
+        preco:number,
+        vendedor:usuario,
+        quantidade:number,
+        horario_inicio:horario,
+        horario_final:horario,
+        id_produto?:string//só é usado se vier do banco
+    )
+    {
+        super(nome, preco, vendedor, quantidade, horario_inicio, horario_final, id_produto);
+    }
+}
+
+// Comida: tudo da mãe + o tipo (doce, salgado...)
+class comida extends produto{
     tipo:string;
     constructor(
         nome:string,
-        preco:number, 
+        preco:number,
         vendedor:usuario,
         quantidade:number,
         horarioinicio:horario,
@@ -406,13 +421,8 @@ class comida implements produto{
         id_produto?:string//só é usado se vier do banco
     )
     {
-        this.id_produto = id_produto ?? crypto.randomUUID();
-        this.nome = nome;
-        this.preco = preco;
-        this.vendedor = vendedor;
-        this.quantidade = quantidade;
-        this.horario_inicio = horarioinicio;
-        this.horario_final = horariofinal;
+        // o tipo vem antes do id aqui, mas a mãe não conhece o tipo: passa só o que é dela
+        super(nome, preco, vendedor, quantidade, horarioinicio, horariofinal, id_produto);
         this.tipo = tipo;
     };
 }
@@ -632,10 +642,7 @@ function carregar_mercado(
     ):mercado{
     const usuarios = new Map<string, usuario>();//usuarios será um objto que contém uma string e um usuario
     for(const d of repo_usuarios.carregar()){
-        const u = new usuario(d.nome, d.numero_telefone, d.senha);
-        u.id_user = d.id_user;
-        u.numero_de_compras = d.numero_de_compras;
-        u.numero_de_vendas = d.numero_de_vendas;
+        const u = new usuario(d.nome, d.email, d.numero_telefone, d.senha_hash, d.salt, d.id_user, d.numero_de_compras, d.numero_de_vendas);
         usuarios.set(u.id_user,u);//guarda no objeto usuario o id e o objeto usuário
     }
     
@@ -702,3 +709,10 @@ function salvar_mercado_sqlite(
         throw erro;
     }
 }
+
+export {
+    usuario, horario, produto, geral, comida, transacao,
+    sqliteBanco, sqliteUsuarioRepositorio, sqliteProdutosRepositorio, sqliteTransacaoRepositorio,
+    carregar_mercado, salvar_mercado_sqlite
+};
+export type { mercado };
