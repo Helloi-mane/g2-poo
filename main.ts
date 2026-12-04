@@ -231,6 +231,30 @@ app.post("/api/auth/entrar", (req, res) => {
     res.json(usuario_json(encontrado));
 })
 
+//rota que diz quem está logado (o frontend chama quando abre o app pra saber se já tem sessão)
+
+app.get("/api/eu", exigir_login, (req, res) => {
+
+    const eu: usuario = res.locals.usuario; //o exigir_login já achou o usuário e guardou aqui
+
+    res.json(usuario_json(eu));
+})
+
+//rota de logout
+
+app.post("/api/auth/sair", (req, res) => {
+
+    const token = ler_token(req);
+
+    //apaga a sessão do Map: mesmo que alguém tenha copiado o token, ele não vale mais
+    if(token)
+        sessoes.delete(token);
+
+    res.clearCookie("sessao"); //pede pro navegador apagar o cookie
+
+    res.status(204).end(); //204 = deu certo e não tem nada pra mandar de volta
+})
+
 //rota de criação de produto (só pra quem está logado: o exigir_login roda antes como middleware)
 
 app.post("/api/minha-loja/produtos", exigir_login, (req, res) => {
