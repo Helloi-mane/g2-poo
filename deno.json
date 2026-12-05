@@ -2,6 +2,7 @@
   "tasks": {
     "dev": "deno run --allow-all --watch main.ts",
     "start": "deno run --allow-all main.ts",
+    "teste": "deno test --allow-all teste_api.ts",
     "chat": "deno run --allow-all menuChat.ts",
     "relatorio": "deno run --allow-all menuRelatorio.ts",
     "relatorio:exemplo": "deno run --allow-all menuRelatorio.ts --exemplo",
