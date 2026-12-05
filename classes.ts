@@ -597,12 +597,14 @@ class usuario{
         t.produto.quantidade += t.quantidade;
     }
 
-    reserva(item : produto, quantidade : number) : void{
-        if (item.quantidade - quantidade < 0 || quantidade <= 0) return;
+    //devolve a transação criada, ou undefined se não deu pra reservar (assim quem chamou sabe o que aconteceu)
+    reserva(item : produto, quantidade : number) : transacao | undefined{
+        if (item.quantidade - quantidade < 0 || quantidade <= 0) return undefined;
         const nova = this.criar_transacao(item.vendedor , this, quantidade, item);
         item.quantidade -= quantidade;
         this.transacoes_cliente.push(nova);
         item.vendedor.transacoes_vendedor.push(nova);
+        return nova;
     }
 
     finalizando_compra(t:transacao):void{
@@ -619,6 +621,16 @@ class usuario{
         this.finalizando_compra(transacao);
     }
     
+    //o vendedor marca a reserva como paga: ele recebeu o pagamento, então a parte do comprador está cumprida
+    //finaliza a venda na hora, sem depender de o cliente confirmar nada
+    marcar_como_paga(transacao:transacao):boolean{
+        if(this.id_user != transacao.vendedor.id_user) return false;//só o vendedor pode
+        transacao.confirmacao_vendedor = true;
+        transacao.confirmacao_comprador = true;//pagou = o comprador fez a parte dele
+        this.finalizando_compra(transacao);
+        return true;
+    }
+
     confirmar_venda(transacao:transacao):void{
         if(this.id_user != transacao.vendedor.id_user) return;
         transacao.confirmacao_vendedor = true;

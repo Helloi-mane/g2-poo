@@ -6,7 +6,7 @@ import express, { type Request, type Response, type NextFunction } from "express
 
 import crypto from "node:crypto"; //pra gerar o token aleatório da sessão
 
-import { carregar_mercado, comida, usuario, produto, salvar_mercado_sqlite, sqliteBanco, horario, sqliteUsuarioRepositorio, sqliteProdutosRepositorio, sqliteTransacaoRepositorio } from "./classes.ts" //chamando as classes do outro arquivo
+import { carregar_mercado, comida, usuario, produto, transacao, salvar_mercado_sqlite, sqliteBanco, horario, sqliteUsuarioRepositorio, sqliteProdutosRepositorio, sqliteTransacaoRepositorio } from "./classes.ts" //chamando as classes do outro arquivo
 
 const banco =  new sqliteBanco("unifood.db")
 
@@ -114,6 +114,120 @@ function exigir_login(req: Request, res: Response, next: NextFunction) {
 
     res.locals.usuario = eu; //guarda o usuário pra rota usar
     next(); //libera pra rota
+}
+
+//o que sai do corpo de uma requisição de produto depois de validado
+interface dados_produto {
+    nome: string;
+    preco: number;
+    quantidade: number;
+    inicio: horario;
+    fim: horario;
+    tipo?: string; //só comida tem
+}
+
+//confere o corpo de criar/editar produto
+//devolve o texto do erro (se tiver algo errado) ou os dados já prontos pra usar
+function ler_dados_produto(corpo: { [campo: string]: unknown } | undefined): string | dados_produto {
+
+    const {
+        nome,
+        preco,
+        quantidade,
+        horaInicio,
+        horaFim,
+        tipo
+    } = corpo ?? {};
+
+    const inicio = ler_hora(horaInicio);
+    const fim = ler_hora(horaFim);
+
+    if(typeof nome !== "string" || nome.trim() === "")
+        return "Informe o nome do produto.";
+
+    if(typeof preco !== "number" || preco <= 0)
+        return "O preço precisa ser um número maior que zero.";
+
+    if(typeof quantidade !== "number" || !Number.isInteger(quantidade) || quantidade < 0) //isInteger: número sem casa decimal
+        return "A quantidade precisa ser um número inteiro (0 ou mais).";
+
+    if(!inicio || !fim)
+        return "Informe horaInicio e horaFim no formato HH:MM.";
+
+    if(fim.em_minutos() <= inicio.em_minutos())
+        return "A hora de fim precisa ser depois da hora de início.";
+
+    //tipo é opcional: se vier, tem que ser um texto (ex.: Doce, Salgado)
+    if(tipo !== undefined && tipo !== null && (typeof tipo !== "string" || tipo.trim() === ""))
+        return "O tipo precisa ser um texto (ex.: Doce, Salgado).";
+
+    return {
+        nome: nome.trim(),
+        preco: preco,
+        quantidade: quantidade,
+        inicio: inicio,
+        fim: fim,
+        tipo: typeof tipo === "string" ? tipo.trim() : undefined,
+    };
+}
+
+//acha um produto do mercado pelo id (ou undefined se não existir)
+function achar_produto(id: string): produto | undefined {
+
+    for(const prod of mercado.produtos) {
+
+        if(prod.id_produto === id)
+            return prod;
+    }
+
+    return undefined;
+}
+
+//status da reserva calculado a partir das duas confirmações da transação
+//(o classes.ts não guarda status: quando os dois confirmam, a transação é finalizada e sai das listas)
+function status_reserva(t: transacao): string {
+
+    if(t.confirmacao_vendedor && t.confirmacao_comprador)
+        return "CONCLUIDA";
+
+    if(t.confirmacao_vendedor)
+        return "CONFIRMADA"; //vendedor aceitou, falta o cliente retirar
+
+    return "PENDENTE"; //esperando o vendedor aceitar
+}
+
+//o que pode ir pro frontend de uma reserva (do cliente e do vendedor vai só id e nome)
+function reserva_json(t: transacao, status: string = status_reserva(t)) {
+    return {
+        id: t.id_transaction,
+        produto: produto_json(t.produto),
+        quantidade: t.quantidade,
+        precoUnitario: t.produto.preco,
+        total: t.produto.preco * t.quantidade,
+        status: status,
+        expiraEm: new Date(t.expira_em).toISOString(), //data no formato que o javascript do frontend entende
+        cliente: { id: t.comprador.id_user, nome: t.comprador.nome },
+        vendedor: { id: t.vendedor.id_user, nome: t.vendedor.nome },
+    };
+}
+
+//acha uma reserva pelo id, mas só entre as reservas em que o usuário participa (como cliente ou como vendedor)
+//assim ninguém consegue ver ou mexer na reserva dos outros
+function achar_reserva(eu: usuario, id: string): transacao | undefined {
+
+    for(const t of eu.transacoes_cliente) {
+
+        if(t.id_transaction === id)
+            return t;
+    }
+
+    for(const t of eu.transacoes_vendedor) {
+
+        if(t.id_transaction === id)
+            return t;
+    }
+
+    return undefined;
 }
 
 const app = express();
@@ -261,45 +375,295 @@ app.post("/api/minha-loja/produtos", exigir_login, (req, res) => {
 
     const eu: usuario = res.locals.usuario; //quem está logado é o vendedor
 
-    const {
-        nome,
-        preco,
-        quantidade,
-        horaInicio,
-        horaFim,
-        tipo
-    } = req.body ?? {};
+    //as validações ficam no ler_dados_produto (a rota de editar usa as mesmas)
+    const dados = ler_dados_produto(req.body);
 
-    const inicio = ler_hora(horaInicio);
-    const fim = ler_hora(horaFim);
-
-    if(typeof nome !== "string" || nome.trim() === "")
-        return res.status(400).json({ erro: { codigo: "DADOS_INVALIDOS", mensagem: "Informe o nome do produto." } });
-
-    if(typeof preco !== "number" || preco <= 0)
-        return res.status(400).json({ erro: { codigo: "DADOS_INVALIDOS", mensagem: "O preço precisa ser um número maior que zero." } });
-
-    if(!Number.isInteger(quantidade) || quantidade < 0) //isInteger: número sem casa decimal
-        return res.status(400).json({ erro: { codigo: "DADOS_INVALIDOS", mensagem: "A quantidade precisa ser um número inteiro (0 ou mais)." } });
-
-    if(!inicio || !fim)
-        return res.status(400).json({ erro: { codigo: "DADOS_INVALIDOS", mensagem: "Informe horaInicio e horaFim no formato HH:MM." } });
-
-    if(fim.em_minutos() <= inicio.em_minutos())
-        return res.status(400).json({ erro: { codigo: "DADOS_INVALIDOS", mensagem: "A hora de fim precisa ser depois da hora de início." } });
-
-    //tipo é opcional: se vier, tem que ser um texto (ex.: Doce, Salgado)
-    if(tipo !== undefined && tipo !== null && (typeof tipo !== "string" || tipo.trim() === ""))
-        return res.status(400).json({ erro: { codigo: "DADOS_INVALIDOS", mensagem: "O tipo precisa ser um texto (ex.: Doce, Salgado)." } });
+    if(typeof dados === "string") //veio o texto do erro
+        return res.status(400).json({ erro: { codigo: "DADOS_INVALIDOS", mensagem: dados } });
 
     //o criar_produto do usuário já coloca ele como vendedor
     //com tipo vira comida, sem tipo vira produto geral
-    const novo_produto = eu.criar_produto(nome.trim(), preco, quantidade, inicio, fim, tipo ? tipo.trim() : undefined);
+    const novo_produto = eu.criar_produto(dados.nome, dados.preco, dados.quantidade, dados.inicio, dados.fim, dados.tipo);
 
     mercado.produtos.push(novo_produto); //o criar_produto só cria, quem guarda no mercado é a rota
     salvar(); //grava no banco
 
     res.status(201).json(produto_json(novo_produto));
+})
+
+//rota para buscar os próprios produtos (usada pelo frontend para preencher seu perfil)
+//é só dar um get onde já fazemos o post para criar o produto
+app.get("/api/minha-loja/produtos", exigir_login, (req, res) => {
+
+    const eu: usuario = res.locals.usuario; //o exigir_login já achou quem está logado
+
+    const meus_produtos = [];
+
+    //pego só os produtos em que o vendedor é quem está logado
+    for(const prod of mercado.produtos) {
+
+        if(prod.vendedor === eu) //compara o objeto: é o mesmo usuário que está no mercado
+            meus_produtos.push(produto_json(prod));
+    }
+
+    //diferente do feed, aqui vem tudo (até sem estoque ou fora do horário), já que é o dono vendo a própria loja
+    res.json(meus_produtos);
+})
+
+//rota pra ver um produto específico (a tela de detalhe do produto)
+//é pública igual o feed: dá pra ver o produto sem estar logado
+
+app.get("/api/produtos/:id", (req,res) => {
+
+    const id = req.params.id; //o :id do caminho chega em req.params (ex.: /api/produtos/abc -> "abc")
+
+    for(const prod of mercado.produtos) {
+
+        if(prod.id_produto === id){
+
+            return res.json(produto_json(prod)); //return: achou, responde e para (senão continua o for)
+        }
+
+    }
+
+    //se chegou aqui o for terminou sem achar nenhum produto com esse id
+    res.status(404).json({ erro: { codigo: "NAO_ENCONTRADO", mensagem: "Produto não encontrado." } });
+})
+
+
+
+//rota de edição de produto (só o dono pode editar)
+
+app.put("/api/minha-loja/produtos/:id", exigir_login, (req, res) => {
+
+    const eu: usuario = res.locals.usuario;
+    const prod = achar_produto(String(req.params.id)); //String(): pro TypeScript, o params pode ser texto ou lista de textos
+
+    if(!prod)
+        return res.status(404).json({ erro: { codigo: "NAO_ENCONTRADO", mensagem: "Produto não encontrado." } });
+
+    //403 = você está logado, mas não tem permissão pra mexer nisso
+    if(prod.vendedor !== eu)
+        return res.status(403).json({ erro: { codigo: "SEM_PERMISSAO", mensagem: "Esse produto não é seu." } });
+
+    const dados = ler_dados_produto(req.body);
+
+    if(typeof dados === "string")
+        return res.status(400).json({ erro: { codigo: "DADOS_INVALIDOS", mensagem: dados } });
+
+    //comida e geral são classes diferentes: não dá pra um objeto trocar de classe
+    //então só deixo editar o tipo de uma comida (ex.: Doce -> Salgado), não transformar comida em geral ou o contrário
+    if((prod instanceof comida) !== (dados.tipo !== undefined))
+        return res.status(400).json({ erro: { codigo: "DADOS_INVALIDOS", mensagem: prod instanceof comida ? "Comida precisa ter um tipo (ex.: Doce, Salgado)." : "Esse produto não é comida, então não tem tipo." } });
+
+    //edito o próprio objeto (assim as reservas que apontam pra ele continuam valendo)
+    prod.nome = dados.nome;
+    prod.preco = dados.preco;
+    prod.quantidade = dados.quantidade;
+    prod.horario_inicio = dados.inicio;
+    prod.horario_final = dados.fim;
+
+    if(prod instanceof comida && dados.tipo)
+        prod.tipo = dados.tipo;
+
+    salvar();
+
+    res.json(produto_json(prod));
+})
+
+//rota de remoção de produto (só o dono pode remover)
+
+app.delete("/api/minha-loja/produtos/:id", exigir_login, (req, res) => {
+
+    const eu: usuario = res.locals.usuario;
+    const prod = achar_produto(String(req.params.id));
+
+    if(!prod)
+        return res.status(404).json({ erro: { codigo: "NAO_ENCONTRADO", mensagem: "Produto não encontrado." } });
+
+    if(prod.vendedor !== eu)
+        return res.status(403).json({ erro: { codigo: "SEM_PERMISSAO", mensagem: "Esse produto não é seu." } });
+
+    //se alguém reservou esse produto, apagar deixaria a reserva apontando pra um produto que não existe
+    //(e o banco nem deixaria salvar, porque a tabela transacoes aponta pra tabela produtos)
+    for(const t of eu.transacoes_vendedor) {
+
+        if(t.produto === prod)
+            return res.status(409).json({ erro: { codigo: "TEM_RESERVAS", mensagem: "Esse produto tem reservas em andamento. Resolva as reservas antes de remover." } });
+    }
+
+    //tiro o produto da lista do mercado
+    const posicao = mercado.produtos.indexOf(prod); //indexOf: em que posição da lista ele está
+    mercado.produtos.splice(posicao, 1); //splice(posição, 1): remove 1 item a partir dessa posição
+
+    salvar(); //como o salvar regrava a tabela inteira, o produto some do banco também
+
+    res.status(204).end(); //204 = deu certo e não tem nada pra mandar de volta
+})
+
+//rota pra somar ou tirar do estoque sem precisar editar o produto todo (só o dono)
+//ex.: { "delta": 10 } fez mais 10 brigadeiros; { "delta": -3 } vendeu 3 por fora do app
+
+app.post("/api/minha-loja/produtos/:id/estoque", exigir_login, (req, res) => {
+
+    const eu: usuario = res.locals.usuario;
+    const prod = achar_produto(String(req.params.id));
+
+    if(!prod)
+        return res.status(404).json({ erro: { codigo: "NAO_ENCONTRADO", mensagem: "Produto não encontrado." } });
+
+    if(prod.vendedor !== eu)
+        return res.status(403).json({ erro: { codigo: "SEM_PERMISSAO", mensagem: "Esse produto não é seu." } });
+
+    const { delta } = req.body ?? {};
+
+    if(typeof delta !== "number" || !Number.isInteger(delta) || delta === 0)
+        return res.status(400).json({ erro: { codigo: "DADOS_INVALIDOS", mensagem: "Informe delta: um número inteiro diferente de zero (positivo soma, negativo tira)." } });
+
+    //o estoque não pode ficar negativo
+    if(prod.quantidade + delta < 0)
+        return res.status(400).json({ erro: { codigo: "ESTOQUE_INSUFICIENTE", mensagem: `Só tem ${prod.quantidade} em estoque, não dá pra tirar ${-delta}.` } });
+
+    prod.quantidade += delta;
+    salvar();
+
+    res.json(produto_json(prod));
+})
+
+
+//a partir daqui tá só cuidando das reservas :) 
+
+//rota de reserva: o cliente logado reserva uma quantidade de um produto
+
+app.post("/api/reservas", exigir_login, (req, res) => {
+
+    const eu: usuario = res.locals.usuario; //quem está reservando é o cliente
+
+    const {
+        produtoId,
+        quantidade
+    } = req.body ?? {};
+
+    if(typeof produtoId !== "string")
+        return res.status(400).json({ erro: { codigo: "DADOS_INVALIDOS", mensagem: "Informe o produtoId." } });
+
+    if(typeof quantidade !== "number" || !Number.isInteger(quantidade) || quantidade <= 0)
+        return res.status(400).json({ erro: { codigo: "DADOS_INVALIDOS", mensagem: "A quantidade precisa ser um número inteiro maior que zero." } });
+
+    const prod = achar_produto(produtoId);
+
+    if(!prod)
+        return res.status(404).json({ erro: { codigo: "NAO_ENCONTRADO", mensagem: "Produto não encontrado." } });
+
+    if(prod.vendedor === eu)
+        return res.status(400).json({ erro: { codigo: "PRODUTO_PROPRIO", mensagem: "Você não pode reservar o seu próprio produto." } });
+
+    if(prod.quantidade < quantidade)
+        return res.status(409).json({ erro: { codigo: "ESTOQUE_INSUFICIENTE", mensagem: `Só tem ${prod.quantidade} disponível.` } });
+
+    //o reserva do usuário cria a transação, tira do estoque e coloca nas listas do cliente e do vendedor
+    const nova = eu.reserva(prod, quantidade);
+
+    if(!nova) //não deveria acontecer depois das validações acima, mas o reserva pode recusar
+        return res.status(409).json({ erro: { codigo: "RESERVA_RECUSADA", mensagem: "Não foi possível reservar esse produto." } });
+
+    salvar();
+
+    res.status(201).json(reserva_json(nova));
+})
+
+//rota das minhas reservas como cliente (o que eu reservei)
+
+app.get("/api/reservas", exigir_login, (req, res) => {
+
+    const eu: usuario = res.locals.usuario;
+
+    const minhas_reservas = [];
+
+    for(const t of eu.transacoes_cliente) {
+        minhas_reservas.push(reserva_json(t));
+    }
+
+    res.json(minhas_reservas);
+})
+
+//rota das reservas que eu recebi como vendedor (o que reservaram de mim)
+
+app.get("/api/minha-loja/reservas", exigir_login, (req, res) => {
+
+    const eu: usuario = res.locals.usuario;
+
+    const reservas_recebidas = [];
+
+    for(const t of eu.transacoes_vendedor) {
+        reservas_recebidas.push(reserva_json(t));
+    }
+
+    res.json(reservas_recebidas);
+})
+
+//rota pro vendedor aceitar a reserva (PENDENTE -> CONFIRMADA)
+
+app.post("/api/reservas/:id/confirmar", exigir_login, (req, res) => {
+
+    const eu: usuario = res.locals.usuario;
+    const t = achar_reserva(eu, String(req.params.id));
+
+    if(!t)
+        return res.status(404).json({ erro: { codigo: "NAO_ENCONTRADO", mensagem: "Reserva não encontrada." } });
+
+    if(t.vendedor !== eu)
+        return res.status(403).json({ erro: { codigo: "SEM_PERMISSAO", mensagem: "Só o vendedor pode confirmar a reserva." } });
+
+    if(t.confirmacao_vendedor)
+        return res.status(409).json({ erro: { codigo: "JA_CONFIRMADA", mensagem: "Essa reserva já foi confirmada." } });
+
+    eu.confirmar_venda(t);
+    salvar();
+
+    res.json(reserva_json(t));
+})
+
+//rota pro vendedor marcar a reserva como paga (PENDENTE ou CONFIRMADA -> CONCLUIDA)
+//quem garante que recebeu o dinheiro é o vendedor, então não é responsabilidade do cliente
+
+app.post("/api/reservas/:id/concluir", exigir_login, (req, res) => {
+
+    const eu: usuario = res.locals.usuario;
+    const t = achar_reserva(eu, String(req.params.id));
+
+    if(!t)
+        return res.status(404).json({ erro: { codigo: "NAO_ENCONTRADO", mensagem: "Reserva não encontrada." } });
+
+    if(t.vendedor !== eu)
+        return res.status(403).json({ erro: { codigo: "SEM_PERMISSAO", mensagem: "Só o vendedor pode marcar a reserva como paga." } });
+
+    //o marcar_como_paga finaliza a venda: conta a compra/venda e tira a transação das listas
+    //se ainda estava PENDENTE, marcar como paga já vale como aceitar
+    eu.marcar_como_paga(t);
+    salvar();
+
+    //a transação não existe mais nas listas, então mando o status final na mão
+    res.json(reserva_json(t, "CONCLUIDA"));
+})
+
+//rota pra cancelar a reserva. o estoque volta pro produto
+//o cliente pode desistir e o vendedor pode cancelar à força, em qualquer momento antes de marcar como paga
+//(PENDENTE ou CONFIRMADA: depois de paga a transação já saiu das listas, então dá 404)
+//decisão do grupo: o cliente pode cancelar mesmo depois de confirmada, porque o aluno pode ter um imprevisto e sair da faculdade
+
+app.post("/api/reservas/:id/cancelar", exigir_login, (req, res) => {
+
+    const eu: usuario = res.locals.usuario;
+    const t = achar_reserva(eu, String(req.params.id)); //o achar_reserva já garante que eu sou o cliente ou o vendedor
+
+    if(!t)
+        return res.status(404).json({ erro: { codigo: "NAO_ENCONTRADO", mensagem: "Reserva não encontrada." } });
+
+    eu.cancelar_reserva(t); //tira das listas, para o timer de expiração e devolve a quantidade pro estoque
+    salvar();
+
+    res.json(reserva_json(t, "CANCELADA"));
 })
 
 app.listen(3000, () => console.log("api está rodando em localhost:3000")); //vai escutar na porta 3000
