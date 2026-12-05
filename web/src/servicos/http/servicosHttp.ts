@@ -60,6 +60,8 @@ interface api_produto {
   criadoEm: string | null;
   condicao: string | null;
   feitoNoDia: boolean;
+  pausado: boolean; //da Helo
+  pontoVenda: string; //da Helo: onde retirar
   disponivelAgora: boolean;
   vendedor: api_vendedor;
 }
@@ -129,18 +131,18 @@ export function criarServicosHttp(base_url: string): Servicos {
     return dados as T;
   }
 
-  //coisas que a API ainda não tem (pausar produto, pontos de venda...)
+  //coisas que a API ainda não tem (editar pontos de venda, nome da loja...)
   function nao_disponivel(): never {
     throw new ErroDominio("Isso ainda não está disponível nesta versão do app.", "NAO_DISPONIVEL");
   }
 
   // ---------- conversões: API -> formato das telas ----------
 
-  //na API o horário de venda é do produto. as telas usam "pontos de venda", então cada produto vira um ponto
+  //na API o horário e o local de retirada são do produto. as telas usam "pontos de venda", então cada produto vira um ponto
   function ponto_do_produto(p: api_produto): PontoDeVenda {
     return {
       id: "ponto-" + p.id,
-      local: "Retirada combinada com o vendedor",
+      local: p.pontoVenda || "A combinar",
       dias: [0, 1, 2, 3, 4, 5, 6], //todos os dias
       horaInicio: p.horaInicio,
       horaFim: p.horaFim,
@@ -154,10 +156,10 @@ export function criarServicosHttp(base_url: string): Servicos {
 
     for(const p of produtos) {
 
-      const ja_tem = pontos.some((x) => x.horaInicio === p.horaInicio && x.horaFim === p.horaFim);
+      const ja_tem = pontos.some((x) => x.horaInicio === p.horaInicio && x.horaFim === p.horaFim && x.local === (p.pontoVenda || "A combinar"));
 
       if(!ja_tem)
-        pontos.push({ ...ponto_do_produto(p), id: "horario-" + p.horaInicio + "-" + p.horaFim });
+        pontos.push({ ...ponto_do_produto(p), id: "ponto-" + p.horaInicio + "-" + p.horaFim + "-" + p.pontoVenda });
     }
 
     return pontos;
@@ -200,11 +202,12 @@ export function criarServicosHttp(base_url: string): Servicos {
       fotoUrl: p.fotoUrl ?? "",
       preco: p.preco,
       estoque: p.quantidade,
-      status: p.quantidade > 0 ? StatusProduto.ATIVO : StatusProduto.ESGOTADO,
+      status: p.pausado ? StatusProduto.PAUSADO : p.quantidade > 0 ? StatusProduto.ATIVO : StatusProduto.ESGOTADO,
       vendedorId: p.vendedor.id,
       criadoEm: p.criadoEm ?? new Date().toISOString(),
       horaInicio: p.horaInicio,
       horaFim: p.horaFim,
+      pontoVenda: p.pontoVenda,
     };
 
     //comida: o tipo da API (DOCE, SALGADO...) é a categoria da tela
@@ -289,6 +292,7 @@ export function criarServicosHttp(base_url: string): Servicos {
       condicao: d.tipo === TipoProduto.ITEM ? d.condicao : undefined,
       feitoNoDia: d.tipo === TipoProduto.ALIMENTO ? d.feitoNoDia : undefined,
       descricao: d.descricao,
+      pontoVenda: d.pontoVenda,
       foto: d.fotoUrl || null, //data URL de uma foto nova ou o endereço da que já tinha
     };
   }
@@ -400,8 +404,14 @@ export function criarServicosHttp(base_url: string): Servicos {
         return para_produto(await chamar<api_produto>("PUT", "/minha-loja/produtos/" + id, corpo_do_produto(d)));
       },
 
-      pausar: async () => nao_disponivel(),
-      reativar: async () => nao_disponivel(),
+      //pausar e reativar usam o serviço da Helo lá na API
+      async pausar(id) {
+        return para_produto(await chamar<api_produto>("POST", "/minha-loja/produtos/" + id + "/pausar"));
+      },
+
+      async reativar(id) {
+        return para_produto(await chamar<api_produto>("POST", "/minha-loja/produtos/" + id + "/reativar"));
+      },
 
       async remover(id) {
         await chamar("DELETE", "/minha-loja/produtos/" + id);

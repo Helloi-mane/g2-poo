@@ -67,6 +67,8 @@ interface ProdutoBase {
   /** Horário de venda do produto (API real). No mock o horário vem dos pontos de venda. */
   horaInicio?: HoraMinuto;
   horaFim?: HoraMinuto;
+  /** Onde retirar (API real). No mock o local vem dos pontos de venda. */
+  pontoVenda?: string;
 }
 
 export interface Alimento extends ProdutoBase {
