@@ -7,9 +7,6 @@ import {
   mercado
 } from "./classes.ts";
 
-// ==========================================
-// CONTRATOS DE DADOS (DTOs) PARA O FRONTEND
-// ==========================================
 
 export interface ResultadoOperacao<T = void> {
   sucesso: boolean;
@@ -47,14 +44,18 @@ export interface ResumoVendedorDTO {
   vendasConcluidas: number;
 }
 
-// ==========================================
-// SERVIÇO DE DOMÍNIO DO VENDEDOR
-// ==========================================
 
 export class VendedorService {
-  constructor(private mercado: mercado) {}
+  constructor(
+    private mercado: mercado,
+    private aoAlterarEstado?: () => void // Gancho de persistência (JSON / SQLite)
+  ) {}
 
   // --- Helpers internos de resolução e validação ---
+
+  private notificarAlteracao(): void {
+    this.aoAlterarEstado?.();
+  }
 
   private resolverUsuario(vendedorOuId: usuario | string): usuario | undefined {
     const id = typeof vendedorOuId === "string" ? vendedorOuId : vendedorOuId.id_user;
@@ -93,7 +94,7 @@ export class VendedorService {
       inicio.horas >= 0 && inicio.horas <= 23 &&
       fim.horas >= 0 && fim.horas <= 23 &&
       inicio.minutos >= 0 && inicio.minutos <= 59 &&
-      fim.minutos >= 0 && inicio.minutos <= 59 &&
+      fim.minutos >= 0 && fim.minutos <= 59 &&
       minFim > minInicio
     );
   }
@@ -169,6 +170,7 @@ export class VendedorService {
     }
 
     this.mercado.produtos.push(novoProduto);
+    this.notificarAlteracao();
 
     return {
       sucesso: true,
@@ -237,6 +239,8 @@ export class VendedorService {
       item.tipo = dados.tipo.trim();
     }
 
+    this.notificarAlteracao();
+
     return {
       sucesso: true,
       mensagem: "Produto atualizado com sucesso!",
@@ -262,6 +266,7 @@ export class VendedorService {
     }
 
     item.pausado = !item.pausado;
+    this.notificarAlteracao();
 
     return {
       sucesso: true,
@@ -292,6 +297,7 @@ export class VendedorService {
 
     const index = this.mercado.produtos.findIndex(p => p.id_produto === item.id_produto);
     this.mercado.produtos.splice(index, 1);
+    this.notificarAlteracao();
 
     return { sucesso: true, mensagem: "Produto removido com sucesso!" };
   }
@@ -329,6 +335,7 @@ export class VendedorService {
     }
 
     reserva.confirmacao_vendedor = true;
+    this.notificarAlteracao();
 
     return {
       sucesso: true,
@@ -348,6 +355,7 @@ export class VendedorService {
     if (!reserva) return { sucesso: false, mensagem: erro! };
 
     vendedor.cancelar_reserva(reserva);
+    this.notificarAlteracao();
 
     return {
       sucesso: true,
@@ -374,6 +382,7 @@ export class VendedorService {
 
     reserva.confirmacao_comprador = true;
     vendedor.confirmar_venda(reserva);
+    this.notificarAlteracao();
 
     return {
       sucesso: true,
