@@ -60,6 +60,8 @@ interface produtodata{
     criado_em?:number;
     condicao?:string;
     feito_no_dia?:boolean;
+    pausado?:boolean;//os 2 últimos são da Helo
+    ponto_venda?:string;
 }
 
 interface transacaodata{
@@ -243,6 +245,8 @@ class sqliteBanco{
         if(!existe("criado_em")) this.db.exec("ALTER TABLE produtos ADD COLUMN criado_em INTEGER");
         if(!existe("condicao")) this.db.exec("ALTER TABLE produtos ADD COLUMN condicao TEXT");
         if(!existe("feito_no_dia")) this.db.exec("ALTER TABLE produtos ADD COLUMN feito_no_dia INTEGER NOT NULL DEFAULT 0");
+        if(!existe("pausado")) this.db.exec("ALTER TABLE produtos ADD COLUMN pausado INTEGER NOT NULL DEFAULT 0");
+        if(!existe("ponto_venda")) this.db.exec("ALTER TABLE produtos ADD COLUMN ponto_venda TEXT NOT NULL DEFAULT 'A combinar'");
     }
 
     //colunas do perfil que o app mostra (curso, campus e foto)
@@ -326,7 +330,7 @@ class sqliteProdutosRepositorio{
     constructor(private readonly banco:sqliteBanco){};
     salvar(m:mercado){
         this.banco.db.exec('DELETE FROM produtos');
-        const inserir = this.banco.db.prepare('INSERT INTO produtos(id_produto, nome, preco, vendedor, quantidade, inicio_horas,inicio_minutos, final_horas, final_minutos, tipo_produto, tipo, descricao, foto_url, categoria, criado_em, condicao, feito_no_dia) VALUES (:id_produto, :nome, :preco, :vendedor,:quantidade, :inicio_horas, :inicio_minutos, :final_horas, :final_minutos, :tipo_produto, :tipo, :descricao, :foto_url, :categoria, :criado_em, :condicao, :feito_no_dia)');
+        const inserir = this.banco.db.prepare('INSERT INTO produtos(id_produto, nome, preco, vendedor, quantidade, inicio_horas,inicio_minutos, final_horas, final_minutos, tipo_produto, tipo, descricao, foto_url, categoria, criado_em, condicao, feito_no_dia, pausado, ponto_venda) VALUES (:id_produto, :nome, :preco, :vendedor,:quantidade, :inicio_horas, :inicio_minutos, :final_horas, :final_minutos, :tipo_produto, :tipo, :descricao, :foto_url, :categoria, :criado_em, :condicao, :feito_no_dia, :pausado, :ponto_venda)');
         for(const u of m.produtos){
             inserir.run({
                 id_produto:u.id_produto,
@@ -345,7 +349,9 @@ class sqliteProdutosRepositorio{
                 categoria: u instanceof geral? u.categoria:null,//só produto geral tem categoria (comida usa o tipo)
                 criado_em:u.criado_em,
                 condicao: u instanceof geral? u.condicao:null,//NOVO ou USADO, só produto geral
-                feito_no_dia: u instanceof comida && u.feito_no_dia ? 1:0//sql não tem booleano
+                feito_no_dia: u instanceof comida && u.feito_no_dia ? 1:0,//sql não tem booleano
+                pausado: u.pausado ? 1:0,
+                ponto_venda: u.ponto_venda
             });
         }
     }
@@ -369,6 +375,8 @@ class sqliteProdutosRepositorio{
             criado_em:number | null;
             condicao:string | null;
             feito_no_dia:number;
+            pausado:number;
+            ponto_venda:string;
         }>;
         return linhas.map(l=>({
             id_produto:l.id_produto,
@@ -385,7 +393,9 @@ class sqliteProdutosRepositorio{
             categoria:l.categoria ?? undefined,
             criado_em:l.criado_em ?? undefined,
             condicao:l.condicao ?? undefined,
-            feito_no_dia:l.feito_no_dia !== 0
+            feito_no_dia:l.feito_no_dia !== 0,
+            pausado:l.pausado !== 0,
+            ponto_venda:l.ponto_venda
         }))
     }
 }
@@ -480,6 +490,8 @@ abstract class produto{
     descricao:string = "";//legenda que o vendedor escreve (aparece no feed)
     foto_url?:string;//endereço da foto (ex.: /uploads/abc.webp). undefined = sem foto
     criado_em:number = Date.now();//quando foi publicado (o feed mostra "há 2 h")
+    pausado:boolean = false;//da Helo: anúncio pausado some do feed e não pode ser reservado
+    ponto_venda:string = "A combinar";//da Helo: onde retirar (ex.: Bloco B)
 
     constructor(
         nome:string,
@@ -502,7 +514,7 @@ abstract class produto{
 
     esta_disponivel(hora: horario): boolean {
 
-        if ((this.quantidade > 0) && (this.horario_inicio.em_minutos() <= hora.em_minutos()) && (this.horario_final.em_minutos() > hora.em_minutos()))
+        if (!this.pausado && (this.quantidade > 0) && (this.horario_inicio.em_minutos() <= hora.em_minutos()) && (this.horario_final.em_minutos() > hora.em_minutos()))
             return true
 
         else
@@ -745,6 +757,7 @@ class usuario{
     //id_pedido: passe o mesmo em todas as reservas da mesma compra (se não passar, cada reserva vira um pedido)
     //devolve a transação criada, ou undefined se não deu pra reservar (assim quem chamou sabe o que aconteceu)
     reserva(item : produto, quantidade : number, id_pedido?:string) : transacao | undefined{
+        if (item.pausado) return undefined;//da Helo: anúncio pausado não aceita reserva
         if (item.quantidade - quantidade < 0 || quantidade <= 0) return undefined;
         const nova = this.criar_transacao(item.vendedor , this, quantidade, item, id_pedido);
         item.quantidade -= quantidade;
@@ -834,6 +847,8 @@ function carregar_mercado(
         if(produto instanceof geral) produto.categoria = p.categoria ?? "";
         if(produto instanceof geral) produto.condicao = p.condicao ?? "USADO";
         if(produto instanceof comida) produto.feito_no_dia = p.feito_no_dia ?? false;
+        produto.pausado = p.pausado ?? false;
+        produto.ponto_venda = p.ponto_venda ?? "A combinar";
         produtos.set(p.id_produto,produto);
         //cria um meio que array de objetos que contém tanto o id quando o próprio produto 
     }
