@@ -103,6 +103,9 @@ function produto_json(prod: produto) {
         categoria: categoria_de(prod),
         descricao: prod.descricao, //a legenda do feed
         fotoUrl: prod.foto_url ?? null,
+        criadoEm: data_texto(prod.criado_em),
+        condicao: prod instanceof geral ? prod.condicao : null, //só produto geral
+        feitoNoDia: prod instanceof comida ? prod.feito_no_dia : false, //só comida
         disponivelAgora: prod.esta_disponivel(horario_agora()), //tem estoque e está dentro do horário agora
         vendedor: { id: prod.vendedor.id_user, nome: prod.vendedor.nome, fotoUrl: prod.vendedor.foto_url ?? null },
     };
@@ -170,6 +173,8 @@ interface dados_produto {
     categoria: string; //só produto geral usa (comida usa o tipo)
     descricao: string; //legenda
     foto?: string | null; //data URL de uma foto nova, o endereço da foto que já tinha, ou null pra tirar a foto
+    condicao: string; //NOVO ou USADO (só produto geral)
+    feito_no_dia: boolean; //só comida
 }
 
 //a foto chega do frontend como texto: "data:image/webp;base64,AAAA..." (o app já diminui a foto no celular)
@@ -238,7 +243,9 @@ function ler_dados_produto(corpo: { [campo: string]: unknown } | undefined): str
         tipo,
         categoria,
         descricao,
-        foto
+        foto,
+        condicao,
+        feitoNoDia
     } = corpo ?? {};
 
     const inicio = ler_hora(horaInicio);
@@ -275,6 +282,12 @@ function ler_dados_produto(corpo: { [campo: string]: unknown } | undefined): str
     if(foto !== undefined && foto !== null && typeof foto !== "string")
         return "A foto precisa ser enviada como texto (data URL).";
 
+    if(condicao !== undefined && condicao !== null && condicao !== "NOVO" && condicao !== "USADO")
+        return "A condição precisa ser NOVO ou USADO.";
+
+    if(feitoNoDia !== undefined && typeof feitoNoDia !== "boolean")
+        return "feitoNoDia precisa ser true ou false.";
+
     return {
         nome: nome.trim(),
         preco: preco,
@@ -285,6 +298,8 @@ function ler_dados_produto(corpo: { [campo: string]: unknown } | undefined): str
         categoria: typeof categoria === "string" ? categoria.trim() : "",
         descricao: typeof descricao === "string" ? descricao.trim() : "",
         foto: foto as string | null | undefined,
+        condicao: condicao === "NOVO" ? "NOVO" : "USADO",
+        feito_no_dia: feitoNoDia === true,
     };
 }
 
@@ -338,6 +353,8 @@ function reserva_json(t: transacao) {
         criadaEm: data_texto(t.data_criacao),
         expiraEm: data_texto(t.expira_em),
         finalizadaEm: data_texto(t.data_finalizacao), //quando foi concluída ou cancelada
+        horarioRetirada: data_texto(t.horario_retirada), //quando o cliente disse que vai buscar
+        observacao: t.observacao ?? null,
         cliente: { id: t.comprador.id_user, nome: t.comprador.nome },
         vendedor: { id: t.vendedor.id_user, nome: t.vendedor.nome },
     };
@@ -621,8 +638,13 @@ app.post("/api/minha-loja/produtos", exigir_login, (req, res) => {
     novo_produto.descricao = dados.descricao;
     novo_produto.foto_url = foto;
 
-    if(novo_produto instanceof geral)
+    if(novo_produto instanceof geral) {
         novo_produto.categoria = dados.categoria;
+        novo_produto.condicao = dados.condicao;
+    }
+
+    if(novo_produto instanceof comida)
+        novo_produto.feito_no_dia = dados.feito_no_dia;
 
     mercado.produtos.push(novo_produto); //o criar_produto só cria, quem guarda no mercado é a rota
     salvar(); //grava no banco
@@ -706,8 +728,13 @@ app.put("/api/minha-loja/produtos/:id", exigir_login, (req, res) => {
     if(prod instanceof comida && dados.tipo)
         prod.tipo = dados.tipo;
 
-    if(prod instanceof geral)
+    if(prod instanceof geral) {
         prod.categoria = dados.categoria;
+        prod.condicao = dados.condicao;
+    }
+
+    if(prod instanceof comida)
+        prod.feito_no_dia = dados.feito_no_dia;
 
     //foto: se veio uma nova, grava e apaga a antiga
     const foto = ler_foto(dados.foto, prod.foto_url);
@@ -802,8 +829,19 @@ app.post("/api/reservas", exigir_login, (req, res) => {
 
     const {
         produtoId,
-        quantidade
+        quantidade,
+        horario, //quando o cliente vai buscar, ex.: "2026-12-07T12:30:00.000Z" (opcional)
+        observacao //recado pro vendedor (opcional)
     } = req.body ?? {};
+
+    //Date.parse transforma o texto da data em milissegundos (ou NaN se não for uma data)
+    const horario_retirada = typeof horario === "string" ? Date.parse(horario) : undefined;
+
+    if(horario !== undefined && (horario_retirada === undefined || Number.isNaN(horario_retirada)))
+        return res.status(400).json({ erro: { codigo: "DADOS_INVALIDOS", mensagem: "O horário de retirada não é uma data válida." } });
+
+    if(observacao !== undefined && (typeof observacao !== "string" || observacao.length > 300))
+        return res.status(400).json({ erro: { codigo: "DADOS_INVALIDOS", mensagem: "A observação precisa ser um texto de até 300 caracteres." } });
 
     if(typeof produtoId !== "string")
         return res.status(400).json({ erro: { codigo: "DADOS_INVALIDOS", mensagem: "Informe o produtoId." } });
@@ -827,6 +865,9 @@ app.post("/api/reservas", exigir_login, (req, res) => {
 
     if(!nova) //não deveria acontecer depois das validações acima, mas o reserva pode recusar
         return res.status(409).json({ erro: { codigo: "RESERVA_RECUSADA", mensagem: "Não foi possível reservar esse produto." } });
+
+    nova.horario_retirada = horario_retirada;
+    nova.observacao = typeof observacao === "string" && observacao.trim() !== "" ? observacao.trim() : undefined;
 
     salvar();
 
@@ -1186,7 +1227,7 @@ app.get("/api/produtos", (req, res) => {
     else if(ordenar_por === "MAIOR_PRECO")
         encontrados.sort((a, b) => b.preco - a.preco);
     else if(ordenar_por === "RECENTES")
-        encontrados.reverse(); //os produtos ficam no mercado na ordem em que foram criados, então ao contrário = mais novos primeiro
+        encontrados.sort((a, b) => b.criado_em - a.criado_em); //mais novos primeiro
 
     const resultado = [];
 
