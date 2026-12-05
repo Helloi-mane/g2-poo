@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Unifood — Guia 1: visão geral, como rodar e como testar</title>
+<link rel="stylesheet" href="estilo.css">
+<style>@page { @bottom-left { content: "Unifood · Guia 1 — Visão geral e testes"; } }</style>
+</head>
+<body>
+
+<section class="capa">
+  <div class="logo">unifood<span></span></div>
+  <div class="numero">Guia 1 de 3</div>
+  <div class="titulo">Visão geral, como rodar e como testar</div>
+  <div class="sub">O mapa do projeto: o que é o Unifood, como as partes se conectam, como ligar tudo no seu computador (e no celular) e como ter certeza de que está funcionando. Comece por aqui.</div>
+  <div class="rodape">Projeto de POO · Grupo do Unifood · Guia 2: backend · Guia 3: app (frontend)</div>
+</section>
+
+<nav class="sumario">
+  <h2>Sumário</h2>
+  <ol>
+    <li><a href="#c1">1. O que é o Unifood</a></li>
+    <li><a href="#c2">2. Conceitos do zero: cliente, servidor, HTTP e JSON</a></li>
+    <li><a href="#c3">3. Arquitetura: as camadas do projeto</a></li>
+    <li><a href="#c4">4. Mapa das pastas e arquivos</a></li>
+    <li><a href="#c5">5. Como rodar</a>
+      <ol>
+        <li><a href="#c5-instalar">Instalar (uma vez só)</a></li>
+        <li><a href="#c5-api">Ligar a API</a></li>
+        <li><a href="#c5-app">Ligar o app: modo demonstração e modo API</a></li>
+        <li><a href="#c5-menus">Os menus de terminal</a></li>
+        <li><a href="#c5-celular">Abrir no celular</a></li>
+      </ol>
+    </li>
+    <li><a href="#c6">6. O caminho de uma reserva, do botão ao banco</a></li>
+    <li><a href="#c7">7. Testes</a></li>
+    <li><a href="#c8">8. Problemas comuns e como resolver</a></li>
+    <li><a href="#glossario">Glossário</a></li>
+    <li><a href="#respostas">Respostas do "Para fixar"</a></li>
+  </ol>
+</nav>
+
+<!-- ===================================================================== -->
+<h1 id="c1"><span class="cap">Capítulo 1</span>O que é o Unifood</h1>
+<p>O Unifood é um <strong>marketplace universitário</strong> para os alunos da Unifesp. Quem faz brigadeiro, coxinha ou marmita, ou quer vender um livro ou uma calculadora usada, anuncia no app. Quem quer comprar vê o feed, <strong>reserva</strong> e combina a retirada no campus. O pagamento é feito pessoalmente, na hora da retirada.</p>
+
+<h2>O que dá para fazer no app</h2>
+<div class="duas-colunas">
+<ul>
+  <li><strong>Entrar</strong> só com e-mail <code>@unifesp.br</code>.</li>
+  <li>Ver um <strong>feed</strong> no estilo Instagram, com fotos e legendas, filtrado por categoria (doces, salgados, livros…).</li>
+  <li><strong>Buscar</strong> produtos por texto, preço e categoria.</li>
+  <li><strong>Reservar</strong>: escolher a quantidade, o horário de retirada e mandar uma observação.</li>
+  <li><strong>Conversar</strong> com o vendedor pelo chat.</li>
+  <li><strong>Vender</strong>: publicar produtos com foto, controlar o estoque, pausar anúncios, aceitar reservas e marcar como pagas.</li>
+  <li>Ver o <strong>painel do vendedor</strong>: reservas pendentes, vendas e faturamento do dia.</li>
+</ul>
+</div>
+
+<h2>Quem fez o quê</h2>
+<table>
+  <thead><tr><th>Pessoa</th><th>Partes</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Murilo</strong></td><td>A API (<code>main.ts</code>), a classe-mãe <code>produto</code> com <code>esta_disponivel</code>, o login com hash de senha, o feed do app e a ligação do app com a API.</td></tr>
+    <tr><td><strong>Ellen</strong></td><td>O chat (<code>chat.ts</code> e companhia), o relatório de clientes (<code>relatorio.ts</code>) e o histórico de reservas (status e datas) no <code>classes.ts</code>.</td></tr>
+    <tr><td><strong>Helo</strong></td><td>O serviço do vendedor (<code>vendedorservice.ts</code>): pausar anúncio, ponto de venda, regras de reserva. Também o menu de terminal do vendedor.</td></tr>
+    <tr><td><strong>Eduardo</strong></td><td>Os repositórios que salvam e carregam os dados (a base do que hoje é a parte de banco do <code>classes.ts</code>).</td></tr>
+    <tr><td><strong>Todos</strong></td><td>As classes iniciais (<code>usuario</code>, <code>produto</code>, <code>transacao</code>) e o planejamento.</td></tr>
+  </tbody>
+</table>
+
+<h2>Os três guias</h2>
+<table>
+  <thead><tr><th>Guia</th><th>Para quem quer entender…</th></tr></thead>
+  <tbody>
+    <tr><td><strong>1 — Visão geral e testes</strong> (este)</td><td>…como as partes se conectam, como rodar e como testar.</td></tr>
+    <tr><td><strong>2 — Backend</strong></td><td>…as classes, o banco de dados, cada rota da API, o chat, o relatório e o serviço do vendedor.</td></tr>
+    <tr><td><strong>3 — Frontend</strong></td><td>…o app: telas, React, como o app chama a API.</td></tr>
+  </tbody>
+</table>
+<div class="caixa dica"><span class="rotulo">Os PDFs se atualizam sozinhos</span><p>Os trechos de código dos guias são copiados direto dos arquivos na hora de gerar o PDF. Se alguém mudar o código, basta rodar <code>deno task guia</code> na pasta <code>projeto</code> para gerar os PDFs de novo. Se um trecho citado deixar de existir, o comando avisa qual foi.</p></div>
+
+<!-- ===================================================================== -->
+<h1 id="c2"><span class="cap">Capítulo 2</span>Conceitos do zero: cliente, servidor, HTTP e JSON</h1>
+
+<h2>Cliente e servidor</h2>
+<p>Quase todo app funciona com duas partes conversando:</p>
+<ul>
+  <li><strong>Cliente</strong>: o programa que a pessoa usa, no nosso caso o app aberto no navegador do celular. Ele mostra as telas e reage aos toques.</li>
+  <li><strong>Servidor</strong>: um programa rodando num computador (aqui, o seu) que guarda os dados e aplica as regras. É o <code>main.ts</code>.</li>
+</ul>
+<p>O cliente <strong>pede</strong> e o servidor <strong>responde</strong>. Por que não deixar tudo no celular? Porque os dados precisam ser os mesmos para todo mundo: a reserva que a Bia faz no celular dela tem que aparecer no celular da Ana. Isso só funciona se os dados estiverem num lugar central.</p>
+
+<h2>HTTP: a língua dos pedidos</h2>
+<p>O cliente e o servidor conversam em <strong>HTTP</strong>. Um pedido HTTP tem:</p>
+<table>
+  <thead><tr><th>Parte</th><th>Exemplo</th><th>Para que serve</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Método</strong></td><td><code>POST</code></td><td>O que fazer: GET lê, POST cria, PUT substitui, PATCH altera uma parte, DELETE apaga.</td></tr>
+    <tr><td><strong>Caminho</strong></td><td><code>/api/reservas</code></td><td>Com o quê.</td></tr>
+    <tr><td><strong>Cabeçalhos</strong></td><td><code>Cookie: sessao=abc…</code></td><td>Informações extras, como quem está logado.</td></tr>
+    <tr><td><strong>Corpo</strong></td><td><code>{ "produtoId": "…", "quantidade": 2 }</code></td><td>Os dados enviados (só em POST, PUT e PATCH).</td></tr>
+  </tbody>
+</table>
+<p>A <strong>resposta</strong> tem um <strong>código de status</strong> (200 deu certo, 201 criado, 400 pedido errado, 401 não logado, 404 não existe…) e um corpo com os dados. O Guia 2 traz a tabela completa.</p>
+
+<h2>JSON: o formato dos dados</h2>
+<p><strong>JSON</strong> é um jeito de escrever dados como texto, com a mesma cara dos objetos do JavaScript. É assim que a API responde um produto:</p>
+<pre class="solto">{
+  "id": "6c58bbab-58c7-45c7-bd9e-86ae8b3491a6",
+  "nome": "Brigadeiro gourmet",
+  "preco": 3.5,
+  "quantidade": 20,
+  "horaInicio": "00:00",
+  "horaFim": "23:59",
+  "tipo": "DOCE",
+  "pontoVenda": "Bloco B, perto da cantina",
+  "disponivelAgora": true,
+  "vendedor": { "id": "…", "nome": "Ana Souza", "fotoUrl": null }
+}</pre>
+
+<h2>Porta e localhost</h2>
+<p><code>localhost</code> quer dizer "este computador". A <strong>porta</strong> é um número que separa programas diferentes no mesmo computador, como os guichês de um banco. No Unifood:</p>
+<ul>
+  <li>A <strong>API</strong> atende na porta <strong>3000</strong>: <code>http://localhost:3000/api/...</code></li>
+  <li>O <strong>app</strong> (Vite) atende na porta <strong>5173</strong>: <code>http://localhost:5173</code></li>
+</ul>
+
+<h2>Banco de dados</h2>
+<p>Os dados ficam salvos num arquivo chamado <code>unifood.db</code>, um banco <strong>SQLite</strong>. Ele tem tabelas, como planilhas: uma de usuários, uma de produtos, uma de reservas, e duas do chat. Esse arquivo é criado sozinho na primeira vez que a API roda, e <strong>não vai para o GitHub</strong>, porque cada pessoa tem o seu.</p>
+
+<div class="caixa fixar"><span class="rotulo">Para fixar (capítulos 1 e 2)</span>
+<ol>
+  <li>Por que os dados ficam num servidor, e não no celular de cada pessoa?</li>
+  <li>Qual método HTTP você usaria para "apagar um produto"? E para "ver um produto"?</li>
+  <li>Em que porta fica a API? E o app?</li>
+</ol>
+</div>
+
+<!-- ===================================================================== -->
+<h1 id="c3"><span class="cap">Capítulo 3</span>Arquitetura: as camadas do projeto</h1>
+<p>O projeto é dividido em <strong>camadas</strong>. Cada uma só conversa com a vizinha, o que deixa o código organizado: dá para mudar uma camada sem quebrar as outras.</p>
+
+<div class="diagrama">
+<svg width="640" height="300" viewBox="0 0 640 300" xmlns="http://www.w3.org/2000/svg" font-family="Jakarta, sans-serif">
+  <defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#1d1d1f"/></marker></defs>
+  <rect x="8" y="10" width="190" height="280" rx="12" fill="#fdecee" stroke="#ea1d2c" stroke-width="1.5"/>
+  <text x="103" y="32" text-anchor="middle" font-weight="800" font-size="13">APP (pasta web/)</text>
+  <text x="103" y="48" text-anchor="middle" font-size="9.5" fill="#6e6e73">roda no navegador do celular</text>
+  <rect x="22" y="62" width="162" height="38" rx="7" fill="white" stroke="#ea1d2c"/>
+  <text x="103" y="80" text-anchor="middle" font-weight="700" font-size="10.5">Telas (paginas/)</text>
+  <text x="103" y="93" text-anchor="middle" font-size="9" fill="#6e6e73">React: o que a pessoa vê</text>
+  <rect x="22" y="112" width="162" height="38" rx="7" fill="white" stroke="#ea1d2c"/>
+  <text x="103" y="130" text-anchor="middle" font-weight="700" font-size="10.5">Hooks (hooks/dados.ts)</text>
+  <text x="103" y="143" text-anchor="middle" font-size="9" fill="#6e6e73">buscam e guardam os dados</text>
+  <rect x="22" y="162" width="162" height="50" rx="7" fill="white" stroke="#ea1d2c"/>
+  <text x="103" y="180" text-anchor="middle" font-weight="700" font-size="10.5">Serviços (servicos/)</text>
+  <text x="103" y="193" text-anchor="middle" font-size="9" fill="#6e6e73">mock (dados de exemplo)</text>
+  <text x="103" y="205" text-anchor="middle" font-size="9" fill="#6e6e73">ou http (API de verdade)</text>
+  <text x="103" y="240" text-anchor="middle" font-size="9.5" fill="#3a3a3c">Vite: servidor do app,</text>
+  <text x="103" y="253" text-anchor="middle" font-size="9.5" fill="#3a3a3c">porta 5173, repassa /api</text>
+  <text x="103" y="266" text-anchor="middle" font-size="9.5" fill="#3a3a3c">para a porta 3000 (proxy)</text>
+  <rect x="250" y="10" width="190" height="280" rx="12" fill="#eaf2fd" stroke="#2c6fd1" stroke-width="1.5"/>
+  <text x="345" y="32" text-anchor="middle" font-weight="800" font-size="13">API (main.ts)</text>
+  <text x="345" y="48" text-anchor="middle" font-size="9.5" fill="#6e6e73">Express, porta 3000</text>
+  <rect x="264" y="62" width="162" height="38" rx="7" fill="white" stroke="#2c6fd1"/>
+  <text x="345" y="80" text-anchor="middle" font-weight="700" font-size="10.5">Rotas</text>
+  <text x="345" y="93" text-anchor="middle" font-size="9" fill="#6e6e73">GET /api/feed, POST /api/reservas…</text>
+  <rect x="264" y="112" width="162" height="38" rx="7" fill="white" stroke="#2c6fd1"/>
+  <text x="345" y="130" text-anchor="middle" font-weight="700" font-size="10.5">Sessão e permissões</text>
+  <text x="345" y="143" text-anchor="middle" font-size="9" fill="#6e6e73">cookie, exigir_login</text>
+  <rect x="264" y="162" width="162" height="50" rx="7" fill="white" stroke="#6b46c1"/>
+  <text x="345" y="180" text-anchor="middle" font-weight="700" font-size="10.5">Classes e serviços</text>
+  <text x="345" y="193" text-anchor="middle" font-size="9" fill="#6e6e73">classes.ts · chat (Ellen)</text>
+  <text x="345" y="205" text-anchor="middle" font-size="9" fill="#6e6e73">vendedorservice (Helo)</text>
+  <text x="345" y="240" text-anchor="middle" font-size="9.5" fill="#3a3a3c">O "mercado" (todos os dados)</text>
+  <text x="345" y="253" text-anchor="middle" font-size="9.5" fill="#3a3a3c">fica na memória enquanto</text>
+  <text x="345" y="266" text-anchor="middle" font-size="9.5" fill="#3a3a3c">o servidor está ligado</text>
+  <rect x="492" y="60" width="140" height="110" rx="12" fill="#e8f6ee" stroke="#1f8a4c" stroke-width="1.5"/>
+  <text x="562" y="84" text-anchor="middle" font-weight="800" font-size="13">unifood.db</text>
+  <text x="562" y="102" text-anchor="middle" font-size="9.5" fill="#6e6e73">SQLite: tabelas</text>
+  <text x="562" y="118" text-anchor="middle" font-size="9.5" fill="#3a3a3c">usuarios · produtos</text>
+  <text x="562" y="132" text-anchor="middle" font-size="9.5" fill="#3a3a3c">transacoes</text>
+  <text x="562" y="146" text-anchor="middle" font-size="9.5" fill="#3a3a3c">conversas · mensagens</text>
+  <rect x="492" y="190" width="140" height="60" rx="12" fill="#fff6e0" stroke="#e0a100" stroke-width="1.5"/>
+  <text x="562" y="214" text-anchor="middle" font-weight="800" font-size="12">uploads/</text>
+  <text x="562" y="232" text-anchor="middle" font-size="9.5" fill="#6e6e73">as fotos dos produtos</text>
+  <line x1="198" y1="187" x2="262" y2="80" stroke="#1d1d1f" stroke-width="1.4" marker-end="url(#a)"/>
+  <text x="228" y="120" text-anchor="middle" font-size="9" transform="rotate(-58 228 120)">HTTP + JSON</text>
+  <line x1="440" y1="187" x2="490" y2="130" stroke="#1d1d1f" stroke-width="1.4" marker-end="url(#a)"/>
+  <line x1="440" y1="200" x2="490" y2="220" stroke="#1d1d1f" stroke-width="1.4" marker-end="url(#a)"/>
+</svg>
+<div class="legenda">O app nunca mexe no banco: ele sempre pede para a API. A API confere tudo e usa as classes.</div>
+</div>
+
+<h2>Por que o app tem dois modos?</h2>
+<p>O app foi feito antes da API estar pronta. Para não ficar parado esperando, ele ganhou uma camada de <strong>serviços</strong> com duas versões:</p>
+<ul>
+  <li><strong>Modo demonstração (mock):</strong> dados de exemplo guardados no próprio navegador. Serve para testar telas e para apresentações, porque o feed já vem cheio.</li>
+  <li><strong>Modo API:</strong> fala com a nossa API de verdade (<code>main.ts</code>). É o modo "pra valer".</li>
+</ul>
+<p>As telas não sabem qual modo está ligado: elas só chamam os serviços. Quem decide é uma variável na hora de ligar o app (capítulo 5).</p>
+
+<!-- ===================================================================== -->
+<h1 id="c4"><span class="cap">Capítulo 4</span>Mapa das pastas e arquivos</h1>
+<pre class="solto">projeto/
+├── main.ts                 A API: servidor Express com todas as rotas            (Guia 2)
+├── classes.ts              Classes do domínio + banco de dados SQLite            (Guia 2)
+├── chat.ts                 Chat: classes mensagem, conversa e chat (Ellen)       (Guia 2)
+├── chatRepositorio.ts      Chat: salvar e carregar do banco (Ellen)
+├── chatService.ts          Chat: serviço usado pelo menu do terminal (Ellen)
+├── menuChat.ts             Menu de terminal para testar o chat (Ellen)
+├── relatorio.ts            Relatório de clientes do vendedor (Ellen)
+├── menuRelatorio.ts        Menu de terminal do relatório (Ellen)
+├── vendedorservice.ts      Regras do vendedor: pausar, ponto de venda… (Helo)
+├── menuVendedor.ts         Menu de terminal do vendedor (Helo)
+├── teste_api.ts            Testes automáticos da API                             (este guia)
+├── deno.json               Os atalhos "deno task …"
+├── package.json            Dependências do backend (express)
+├── unifood.db              O banco de dados (criado sozinho; não vai pro GitHub)
+├── uploads/                As fotos enviadas (criada sozinha; não vai pro GitHub)
+├── docs/
+│   ├── guia/               Estes guias: PDFs, fonte/ (HTML) e gerar.ts
+│   └── Unifood-API-backend.pdf   Especificação original da API
+└── web/                    O APP                                                 (Guia 3)
+    ├── package.json        Dependências e comandos (npm run dev, dev:api…)
+    ├── vite.config.ts      Configuração do Vite (e o proxy para a API)
+    ├── celular.html        Mostra o app numa moldura de celular, no computador
+    └── src/
+        ├── paginas/        As telas (Inicio, Produto, Reservas, Chat…)
+        ├── componentes/    Peças reaproveitadas (cards, botões, campos…)
+        ├── servicos/       Como o app busca os dados (mock ou http)
+        ├── hooks/          Ligação entre telas e serviços (React Query)
+        ├── dominio/        Tipos, categorias, regras e erros
+        └── mock/           Os dados de exemplo do modo demonstração</pre>
+
+<!-- ===================================================================== -->
+<h1 id="c5"><span class="cap">Capítulo 5</span>Como rodar</h1>
+
+<div class="caixa conceito"><span class="rotulo">Conceito do zero: terminal, Deno e npm</span>
+<p>Os comandos deste capítulo são digitados no <strong>terminal</strong> (no VS Code: menu Terminal → Novo terminal).</p>
+<ul>
+  <li><strong>Deno</strong> roda o backend (arquivos <code>.ts</code>).</li>
+  <li><strong>npm</strong> instala as bibliotecas do app e roda os comandos dele.</li>
+</ul>
+<p>Os dois leem um arquivo de "atalhos": o Deno lê o <code>deno.json</code> (<code>deno task nome</code>), e o npm lê o <code>package.json</code> (<code>npm run nome</code>).</p>
+</div>
+
+<h2 id="c5-instalar">Instalar (uma vez só)</h2>
+<ol class="passos">
+  <li>Instale o <strong>Deno</strong> (deno.com) e o <strong>Node.js</strong> (nodejs.org), que traz o npm.</li>
+  <li>Baixe o projeto do GitHub (<code>git clone</code>, ou <code>git pull</code> se já tem).</li>
+  <li>Na pasta <code>projeto</code>, rode <code>npm install</code>. Isso instala o Express, que a API usa.</li>
+  <li>Na pasta <code>projeto/web</code>, rode <code>npm install</code>. Isso instala o React, o Vite e companhia.</li>
+</ol>
+
+<h2>Os atalhos do backend (deno.json)</h2>
+<codigo arquivo="deno.json" de="&quot;tasks&quot;: {" ate="}"></codigo>
+<table>
+  <thead><tr><th>Comando (na pasta projeto)</th><th>O que faz</th></tr></thead>
+  <tbody>
+    <tr><td><code>deno task dev</code></td><td>Liga a API e <strong>reinicia sozinha</strong> quando você salva um arquivo. Use enquanto programa.</td></tr>
+    <tr><td><code>deno task start</code></td><td>Liga a API sem reiniciar sozinha.</td></tr>
+    <tr><td><code>deno task check</code></td><td>Confere os tipos de todos os arquivos do backend (acha erros sem rodar).</td></tr>
+    <tr><td><code>deno task teste</code></td><td>Roda os testes automáticos da API (capítulo 7).</td></tr>
+    <tr><td><code>deno task vendedor</code> · <code>chat</code> · <code>relatorio</code></td><td>Os menus de terminal da Helo e da Ellen.</td></tr>
+    <tr><td><code>deno task guia</code></td><td>Gera de novo estes PDFs.</td></tr>
+    <tr><td><code>deno task tudo</code></td><td>Atalho antigo do grupo. <strong>Não use</strong>: ele trava (veja o capítulo 8).</td></tr>
+  </tbody>
+</table>
+
+<h2 id="c5-api">Ligar a API</h2>
+<pre class="solto">cd projeto
+deno task dev
+# aparece: api está rodando em localhost:3000</pre>
+<p>Para conferir, abra <code>http://localhost:3000/api/saude</code> no navegador. Deve aparecer <code>{"ok":true}</code>.</p>
+
+<h2 id="c5-app">Ligar o app: modo demonstração e modo API</h2>
+<codigo arquivo="web/package.json" de="&quot;scripts&quot;: {" ate="}," titulo="Os comandos do app"></codigo>
+<table>
+  <thead><tr><th>Comando (na pasta projeto/web)</th><th>Modo</th><th>Precisa da API ligada?</th></tr></thead>
+  <tbody>
+    <tr><td><code>npm run dev</code></td><td>Demonstração: dados de exemplo, contas "Cliente" e "Vendedora" prontas na tela de login.</td><td>Não</td></tr>
+    <tr><td><code>npm run dev:api</code></td><td>API: dados de verdade, do <code>unifood.db</code>.</td><td><strong>Sim</strong> (<code>deno task dev</code> em outro terminal)</td></tr>
+  </tbody>
+</table>
+<p>Depois abra <code>http://localhost:5173</code>. Para ver com cara de celular no computador, abra <code>http://localhost:5173/celular.html</code>.</p>
+
+<h3>Como o app escolhe o modo</h3>
+<codigo arquivo="web/src/servicos/index.ts" de="import { criarServicosMock }" max="14"></codigo>
+<p>O <code>dev:api</code> liga o app com a variável <code>VITE_USAR_MOCK=false</code>. Aí o app usa o <code>criarServicosHttp</code>, que chama a API. Sem essa variável, ele usa o mock.</p>
+
+<h3>O proxy: por que o app chama /api e chega na porta 3000</h3>
+<codigo arquivo="web/vite.config.ts" de="server: {" ate="},"></codigo>
+<div class="caixa conceito"><span class="rotulo">Conceito do zero: proxy</span><p>O app está em <code>localhost:5173</code>, e a API em <code>localhost:3000</code>. Em vez de o app chamar a porta 3000 diretamente, ele chama <code>/api/…</code> no próprio endereço, e o Vite <strong>repassa</strong> o pedido para a API. Isso é um <strong>proxy</strong>.</p>
+<p>Vantagens: o cookie de sessão funciona sem configuração extra, e no celular basta acessar o Vite.</p></div>
+
+<h2 id="c5-menus">Os menus de terminal</h2>
+<p>A Helo e a Ellen fizeram menus que rodam no terminal, úteis para testar sem abrir o app. Eles usam o <strong>mesmo</strong> <code>unifood.db</code> da API: o que você faz no menu aparece no app, e vice-versa.</p>
+<div class="caixa atencao"><span class="rotulo">Atenção: não use o menu com a API ligada</span><p>A API carrega o banco para a memória quando liga e, a cada alteração, <strong>regrava o banco inteiro</strong> com o que tem na memória. Se você mudar algo pelo menu com a API ligada, a próxima gravação da API pode desfazer a sua mudança. Então: desligue a API, use o menu e ligue a API de novo.</p></div>
+<ul>
+  <li><code>deno task vendedor</code> (Helo): entre com uma conta e gerencie produtos e reservas (aceitar, marcar retirada, pausar…).</li>
+  <li><code>deno task chat</code> (Ellen): entre e converse com outro usuário. Dá para abrir dois terminais, um para cada pessoa.</li>
+  <li><code>deno task relatorio</code> (Ellen): relatório de clientes do vendedor. <code>deno task relatorio:exemplo</code> mostra o relatório com dados inventados.</li>
+</ul>
+
+<h2 id="c5-celular">Abrir no celular</h2>
+<ol class="passos">
+  <li>O celular e o computador precisam estar na <strong>mesma rede Wi-Fi</strong>. Na faculdade, a rede costuma bloquear a conversa entre aparelhos: nesse caso, ligue o roteador do celular e conecte o computador nele.</li>
+  <li>Descubra o IP do computador (no Linux: <code>ip addr</code>; algo como <code>192.168.10.15</code>).</li>
+  <li>Os comandos <code>npm run dev</code> e <code>dev:api</code> já aceitam acesso pela rede (<code>--host</code>).</li>
+  <li>Se o computador tiver firewall (no Linux, o <code>ufw</code>), libere a porta: <code>sudo ufw allow from 192.168.10.0/24 to any port 5173 proto tcp</code>.</li>
+  <li>No celular, abra <code>http://IP-DO-COMPUTADOR:5173</code>. No menu do navegador, toque em <strong>"Adicionar à tela inicial"</strong>: o app ganha um ícone e abre em tela cheia, como um app instalado. Isso funciona porque ele é um PWA.</li>
+</ol>
+
+<div class="caixa fixar"><span class="rotulo">Para fixar (capítulos 3 a 5)</span>
+<ol start="4">
+  <li>Qual a diferença entre <code>npm run dev</code> e <code>npm run dev:api</code>?</li>
+  <li>O app chama <code>/api/feed</code>. Quem faz esse pedido chegar na porta 3000?</li>
+  <li>Você pausou um anúncio pelo <code>deno task vendedor</code>. Ele some do app? Por quê?</li>
+</ol>
+</div>
+
+<!-- ===================================================================== -->
+<h1 id="c6"><span class="cap">Capítulo 6</span>O caminho de uma reserva, do botão ao banco</h1>
+<p>Para ver como tudo se encaixa, vamos seguir uma ação do começo ao fim: <strong>a Bia reserva 2 brigadeiros da Ana</strong>. Os Guias 2 e 3 explicam cada passo em detalhe; aqui está o mapa.</p>
+
+<ol class="passos">
+  <li><strong>Tela (app):</strong> na página do produto, a Bia escolhe o horário de retirada, a quantidade e toca em "Confirmar reserva". O arquivo é <code>web/src/paginas/Produto.tsx</code> (Guia 3).</li>
+  <li><strong>Hook:</strong> a tela chama <code>useReservar</code>, que chama o serviço <code>api.reservas.reservar(...)</code> (Guia 3).</li>
+  <li><strong>Serviço HTTP:</strong> <code>servicosHttp.ts</code> transforma o pedido no formato da API e faz <code>POST /api/reservas</code>, com o cookie da sessão da Bia (Guia 3).</li>
+  <li><strong>Vite (proxy):</strong> repassa o pedido da porta 5173 para a 3000.</li>
+  <li><strong>Middleware:</strong> <code>exigir_login</code> lê o cookie, descobre que é a Bia e deixa passar (Guia 2, capítulo 5).</li>
+  <li><strong>Rota:</strong> <code>app.post("/api/reservas", …)</code> confere os dados: o produto existe? Não é da própria Bia? Não está pausado? Tem estoque? (Guia 2, capítulo 6).</li>
+  <li><strong>Classe:</strong> a rota chama <code>bia.reserva(brigadeiro, 2)</code>. O método cria a <code>transacao</code>, tira 2 do estoque e coloca a reserva nas listas da Bia e da Ana (Guia 2, capítulo 2).</li>
+  <li><strong>Banco:</strong> a rota chama <code>salvar()</code>, que grava tudo no <code>unifood.db</code> numa transação "tudo ou nada" (Guia 2, capítulo 3).</li>
+  <li><strong>Resposta:</strong> a API responde <code>201</code> com a reserva em JSON (status <code>PENDENTE</code>).</li>
+  <li><strong>Tela de novo:</strong> o app converte a resposta, avisa "Reserva enviada!" e abre a tela da reserva. Do outro lado, o painel da Ana mostra "1 reserva pendente".</li>
+</ol>
+
+<div class="fluxo">
+  <div class="no vermelho"><b>Produto.tsx</b><small>toque</small></div><div class="seta">→</div>
+  <div class="no vermelho"><b>useReservar</b><small>hook</small></div><div class="seta">→</div>
+  <div class="no vermelho"><b>servicosHttp</b><small>POST /api/reservas</small></div><div class="seta">→</div>
+  <div class="no azul"><b>exigir_login</b><small>quem é?</small></div><div class="seta">→</div>
+  <div class="no azul"><b>rota</b><small>valida</small></div><div class="seta">→</div>
+  <div class="no roxo"><b>usuario.reserva</b><small>regra</small></div><div class="seta">→</div>
+  <div class="no verde"><b>salvar()</b><small>unifood.db</small></div>
+</div>
+
+<p>Depois, a Ana aceita (<code>POST /api/reservas/:id/confirmar</code>). Quando a Bia vai buscar e paga, a Ana marca como paga (<code>…/concluir</code>). A reserva vira <strong>CONCLUÍDA</strong>, a Ana ganha +1 venda e a Bia +1 compra, e o painel mostra o faturamento do dia. Se alguém cancelar antes, ou se passarem 5 dias, o estoque volta.</p>
+
+<!-- ===================================================================== -->
+<h1 id="c7"><span class="cap">Capítulo 7</span>Testes</h1>
+<p>Testar é a forma de ter certeza de que o app funciona, e de que uma mudança nova não quebrou uma parte antiga. Temos três níveis de teste.</p>
+
+<h2>Nível 1: conferir os tipos (deno task check)</h2>
+<p>O TypeScript sabe o tipo de cada variável. O <code>deno task check</code> lê todos os arquivos do backend e avisa se algo não bate, por exemplo passar um texto onde se espera um número, ou chamar um método que não existe, <strong>sem precisar rodar o programa</strong>.</p>
+<pre class="solto">deno task check
+# tudo certo: aparece "Check classes.ts", "Check main.ts"… sem nenhum "error"</pre>
+<p>No app, o equivalente é <code>npm run typecheck</code>, na pasta <code>web</code>.</p>
+
+<h2>Nível 2: os testes automáticos (deno task teste)</h2>
+<p>O arquivo <code>teste_api.ts</code> liga a API de verdade numa <strong>pasta temporária</strong> (com um banco vazio, para não mexer nos seus dados), faz dezenas de pedidos como o app faria e confere cada resposta.</p>
+<pre class="solto">deno task teste
+# cadastro e login ... ok
+# produtos: criar, buscar, editar e estoque ... ok
+# reservas: reservar, confirmar, pagar e cancelar ... ok
+# chat ... ok
+# pausar e local de retirada (serviço da Helo) ... ok
+# erros em JSON ... ok
+# ok | 6 passed | 0 failed</pre>
+<div class="caixa atencao"><span class="rotulo">Atenção</span><p>A porta 3000 precisa estar livre: pare o <code>deno task dev</code> antes de rodar os testes.</p></div>
+
+<h3>Como o teste liga a API</h3>
+<codigo arquivo="teste_api.ts" de="const pasta = await Deno.makeTempDir" max="8"></codigo>
+<p><code>Deno.Command</code> roda outro programa, aqui o próprio <code>main.ts</code>. O <code>cwd: pasta</code> faz a API rodar dentro da pasta temporária, então o <code>unifood.db</code> e as fotos de teste ficam lá. No fim, a pasta é apagada.</p>
+
+<h3>A conferência</h3>
+<codigo arquivo="teste_api.ts" de="function confere(" ate="}"></codigo>
+<p>Toda verificação é um <code>confere("descrição", esperado, veio)</code>. Se o valor não for o esperado, o teste para e mostra a diferença, por exemplo: <code>estoque volta: esperado 3, veio 1</code>.</p>
+
+<h3>Um "navegador de mentira"</h3>
+<codigo arquivo="teste_api.ts" de="class cliente {" ate="}"></codigo>
+<p>Cada <code>cliente</code> é como uma pessoa com o próprio navegador: depois do login, ele guarda o cookie da sessão e o manda nos pedidos seguintes. Assim o teste consegue ter a Ana (vendedora), a Bia (cliente) e o Caio (alguém de fora) ao mesmo tempo.</p>
+
+<h3>Um grupo de testes</h3>
+<codigo arquivo="teste_api.ts" de="Deno.test(&quot;reservas: reservar, confirmar, pagar e cancelar&quot;" max="22"></codigo>
+<p>Lendo em voz alta: a Ana cria um bolo com 5 unidades. A Ana não pode reservar o próprio bolo (400). A Bia não pode reservar 50 (409). A Bia reserva 2: a reserva fica PENDENTE e o estoque cai para 3. O Caio, de fora, não vê a reserva (404). E assim por diante.</p>
+
+<h3>Como ler uma falha</h3>
+<pre class="solto">reservas: reservar, confirmar, pagar e cancelar ... FAILED
+error: Error: estoque separado: esperado 3, veio 5
+    at confere (teste_api.ts:...)</pre>
+<p>A mensagem diz <strong>o que</strong> estava sendo testado ("estoque separado"), o que era esperado e o que veio. Nesse exemplo inventado, o estoque não diminuiu na reserva: o problema estaria no <code>usuario.reserva()</code> do <code>classes.ts</code>.</p>
+
+<div class="caixa dica"><span class="rotulo">Escreva um teste quando…</span><p>…criar uma rota nova ou mudar uma regra. Copie um <code>Deno.test</code> parecido, troque os pedidos e as conferências, e rode <code>deno task teste</code>. Se passou, e todos os antigos continuam passando, você não quebrou nada.</p></div>
+
+<h2>Nível 3: testar na mão</h2>
+<h3>Com o curl (no terminal)</h3>
+<p>O <code>curl</code> faz pedidos HTTP pelo terminal. Com a API ligada:</p>
+<pre class="solto"># ver o feed
+curl http://localhost:3000/api/feed
+
+# cadastrar (o -H avisa que o corpo é JSON; o -d é o corpo)
+curl -X POST http://localhost:3000/api/auth/cadastro \
+     -H 'Content-Type: application/json' \
+     -d '{"nome":"Ana","email":"ana@unifesp.br","senha":"12345678"}'
+
+# entrar e GUARDAR o cookie no arquivo cookies.txt (-c)
+curl -c cookies.txt -X POST http://localhost:3000/api/auth/entrar \
+     -H 'Content-Type: application/json' \
+     -d '{"email":"ana@unifesp.br","senha":"12345678"}'
+
+# usar o cookie guardado (-b) numa rota que precisa de login
+curl -b cookies.txt http://localhost:3000/api/eu</pre>
+<p>Use <code>-i</code> para ver também o código de status (200, 401…).</p>
+
+<h3>No app</h3>
+<p>Ligue a API e o <code>npm run dev:api</code>, crie duas contas (uma em cada navegador, ou uma numa janela anônima) e faça o caminho completo: publicar produto com foto → reservar → aceitar → marcar como paga → conferir o painel. Também: conversar pelo chat, pausar e reativar um anúncio, filtrar o feed por categoria.</p>
+
+<div class="caixa fixar"><span class="rotulo">Para fixar (capítulos 6 e 7)</span>
+<ol start="7">
+  <li>No caminho da reserva, quem descobre que quem está pedindo é a Bia?</li>
+  <li>Por que o <code>teste_api.ts</code> roda a API numa pasta temporária?</li>
+  <li>Qual a diferença entre <code>deno task check</code> e <code>deno task teste</code>?</li>
+</ol>
+</div>
+
+<!-- ===================================================================== -->
+<h1 id="c8"><span class="cap">Capítulo 8</span>Problemas comuns e como resolver</h1>
+<table>
+  <thead><tr><th>O que aparece</th><th>Por quê</th><th>Como resolver</th></tr></thead>
+  <tbody>
+    <tr><td><code>EADDRINUSE</code> ou "address already in use" na porta 3000</td><td>Já tem uma API ligada (talvez em outro terminal).</td><td>Feche o outro terminal ou aperte Ctrl+C nele.</td></tr>
+    <tr><td><code>Could not resolve "express"</code></td><td>Faltou instalar as dependências do backend.</td><td><code>npm install</code> na pasta <code>projeto</code>.</td></tr>
+    <tr><td>O app abre, mas "Sem conexão com o servidor…"</td><td>Você usou <code>npm run dev:api</code>, mas a API não está ligada.</td><td>Rode <code>deno task dev</code> em outro terminal.</td></tr>
+    <tr><td>De repente o app pede login de novo</td><td>As sessões ficam na memória da API. O <code>deno task dev</code> reinicia a cada arquivo salvo.</td><td>Entre de novo. (Melhoria futura: guardar as sessões no banco.)</td></tr>
+    <tr><td><code>deno task tudo</code> não termina nunca</td><td>Ele roda o <code>main.ts</code> antes do commit, e o <code>main.ts</code> agora é um servidor que fica ligado.</td><td>Não use. Faça <code>git add</code>, <code>git commit</code> e <code>git push</code> separadamente.</td></tr>
+    <tr><td>O celular não abre o app</td><td>Redes diferentes, rede da faculdade bloqueando, ou firewall.</td><td>Veja o capítulo 5. Use o roteador do celular e libere a porta no firewall.</td></tr>
+    <tr><td>Quero começar com o banco vazio</td><td>O <code>unifood.db</code> guarda tudo o que foi feito.</td><td>Desligue a API e apague o arquivo <code>unifood.db</code> (e a pasta <code>uploads</code>, se quiser). Eles são criados de novo.</td></tr>
+    <tr><td><code>deno task guia</code>: "não achei o começo do trecho…"</td><td>Alguém mudou o código citado num guia.</td><td>Ajuste o atributo <code>de</code> ou <code>ate</code> daquele <code>&lt;codigo&gt;</code> no HTML em <code>docs/guia/fonte</code>.</td></tr>
+  </tbody>
+</table>
+
+<!-- ===================================================================== -->
+<h1 id="glossario"><span class="cap">Apêndice</span>Glossário</h1>
+<dl class="glossario duas-colunas">
+  <dt>API</dt><dd>O "balcão" do servidor: o conjunto de rotas que o app pode chamar.</dd>
+  <dt>Backend</dt><dd>A parte que roda no servidor: <code>main.ts</code>, <code>classes.ts</code>…</dd>
+  <dt>Frontend</dt><dd>A parte que a pessoa vê: o app na pasta <code>web</code>.</dd>
+  <dt>Rota</dt><dd>Método + caminho, como <code>GET /api/feed</code>, e a função que responde.</dd>
+  <dt>HTTP</dt><dd>A "língua" dos pedidos e respostas entre app e servidor.</dd>
+  <dt>JSON</dt><dd>Formato de texto para dados, com a cara dos objetos do JavaScript.</dd>
+  <dt>Status</dt><dd>Número da resposta: 200 ok, 201 criado, 400 pedido errado, 401 sem login, 403 sem permissão, 404 não existe, 409 conflito, 500 erro do servidor.</dd>
+  <dt>Cookie</dt><dd>Um texto que o servidor pede ao navegador para guardar e devolver em todo pedido.</dd>
+  <dt>Sessão / token</dt><dd>O "crachá" de quem está logado: um texto aleatório no cookie.</dd>
+  <dt>Middleware</dt><dd>Função que roda antes da rota, como o <code>exigir_login</code>.</dd>
+  <dt>Banco de dados / SQLite</dt><dd>Onde os dados ficam salvos; o nosso é o arquivo <code>unifood.db</code>.</dd>
+  <dt>Tabela, linha, coluna</dt><dd>Como os dados ficam organizados no banco, como numa planilha.</dd>
+  <dt>Repositório</dt><dd>Classe que sabe salvar e carregar uma tabela.</dd>
+  <dt>Mercado</dt><dd>O objeto com todos os usuários e produtos na memória da API.</dd>
+  <dt>Classe / objeto</dt><dd>O molde e a coisa criada a partir dele com <code>new</code>.</dd>
+  <dt>Herança</dt><dd>Classe filha que recebe tudo da mãe (<code>extends</code>).</dd>
+  <dt>Classe abstrata</dt><dd>Mãe que não pode virar objeto sozinha.</dd>
+  <dt>Encapsulamento</dt><dd>A classe controla como os próprios dados mudam (<code>private</code>, <code>readonly</code>).</dd>
+  <dt>Serviço</dt><dd>Camada que junta as regras de um assunto, como o <code>VendedorService</code> da Helo.</dd>
+  <dt>Hash / salt</dt><dd>Como a senha é guardada sem ficar legível.</dd>
+  <dt>Mock</dt><dd>Dados de mentira, para testar o app sem a API.</dd>
+  <dt>Proxy</dt><dd>Quem repassa pedidos: o Vite repassa <code>/api</code> para a porta 3000.</dd>
+  <dt>PWA</dt><dd>Site que pode ser "instalado" no celular e abre como app.</dd>
+  <dt>React</dt><dd>Biblioteca que monta as telas do app a partir de componentes.</dd>
+  <dt>Vite</dt><dd>Programa que roda o app enquanto programamos e gera a versão final.</dd>
+  <dt>Deno / npm</dt><dd>Ferramentas que rodam o backend e instalam as bibliotecas do app.</dd>
+</dl>
+
+<!-- ===================================================================== -->
+<h1 id="respostas"><span class="cap">Fim</span>Respostas do "Para fixar"</h1>
+<ol class="respostas">
+  <li>Porque todo mundo precisa ver os mesmos dados: a reserva da Bia tem que aparecer para a Ana. Isso só é possível com um lugar central.</li>
+  <li>Apagar: <code>DELETE</code>. Ver: <code>GET</code>.</li>
+  <li>API: porta 3000. App: porta 5173.</li>
+  <li><code>npm run dev</code> usa os dados de exemplo (mock), sem precisar da API. <code>npm run dev:api</code> usa a API de verdade, que precisa estar ligada.</li>
+  <li>O <strong>proxy</strong> configurado no <code>vite.config.ts</code>: o Vite repassa os pedidos de <code>/api</code> para a porta 3000.</li>
+  <li>Some, sim, porque o menu e a API usam o mesmo arquivo <code>unifood.db</code>. Mas a API só lê o banco quando liga: o certo é usar o menu com a API desligada e ligá-la depois. Com as duas ligadas ao mesmo tempo, a API pode até desfazer a mudança na próxima vez que salvar.</li>
+  <li>O middleware <code>exigir_login</code>, lendo o cookie de sessão que o navegador da Bia enviou.</li>
+  <li>Para começar sempre com um banco vazio e não mexer nos dados de quem está rodando os testes.</li>
+  <li><code>check</code> só confere os tipos, sem rodar nada. <code>teste</code> liga a API de verdade e confere as respostas.</li>
+</ol>
+
+</body>
+</html>

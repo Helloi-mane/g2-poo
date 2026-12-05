@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Unifood — Guia 2: o backend (classes, banco de dados e API)</title>
+<link rel="stylesheet" href="estilo.css">
+<style>@page { @bottom-left { content: "Unifood · Guia 2 — Backend"; } }</style>
+</head>
+<body>
+
+<section class="capa">
+  <div class="logo">unifood<span></span></div>
+  <div class="numero">Guia 2 de 3</div>
+  <div class="titulo">O backend: classes, banco de dados e API</div>
+  <div class="sub">Como o servidor guarda usuários, produtos e reservas, como ele conversa com o app e como o chat da Ellen e o serviço da Helo se encaixam. Explicado do zero, com o código de verdade do projeto.</div>
+  <div class="rodape">Projeto de POO · Grupo do Unifood · arquivos: classes.ts, main.ts, chat.ts, chatRepositorio.ts, chatService.ts, relatorio.ts, vendedorservice.ts e os menus</div>
+</section>
+
+<nav class="sumario">
+  <h2>Sumário</h2>
+  <ol>
+    <li><a href="#c1">1. Antes de começar: como ler este guia</a></li>
+    <li><a href="#c2">2. As classes do domínio (classes.ts)</a>
+      <ol>
+        <li><a href="#c2-horario">horario e em_minutos</a></li>
+        <li><a href="#c2-produto">produto, geral e comida: herança</a></li>
+        <li><a href="#c2-usuario">usuario: cadastro e senha</a></li>
+        <li><a href="#c2-transacao">transacao: a reserva</a></li>
+        <li><a href="#c2-ciclo">O ciclo de vida de uma reserva</a></li>
+      </ol>
+    </li>
+    <li><a href="#c3">3. O banco de dados (SQLite)</a>
+      <ol>
+        <li><a href="#c3-tabelas">As tabelas</a></li>
+        <li><a href="#c3-repos">Repositórios: salvar e carregar</a></li>
+        <li><a href="#c3-mercado">carregar_mercado e salvar_mercado_sqlite</a></li>
+      </ol>
+    </li>
+    <li><a href="#c4">4. A API (main.ts), parte 1: o servidor e as respostas</a></li>
+    <li><a href="#c5">5. A API, parte 2: login, sessão e permissões</a></li>
+    <li><a href="#c6">6. A API, parte 3: as rotas, uma por uma</a></li>
+    <li><a href="#c7">7. Chat e relatório (Ellen)</a></li>
+    <li><a href="#c8">8. Serviço e menu do vendedor (Helo)</a></li>
+    <li><a href="#c9">9. Tabela de todas as rotas</a></li>
+    <li><a href="#respostas">Respostas do "Para fixar"</a></li>
+  </ol>
+</nav>
+
+<!-- ===================================================================== -->
+<h1 id="c1"><span class="cap">Capítulo 1</span>Antes de começar: como ler este guia</h1>
+
+<p>Este guia explica o <strong>backend</strong> do Unifood: a parte do projeto que roda no computador (o "servidor"), guarda os dados e responde ao app. Se você ainda não leu o <strong>Guia 1 (visão geral)</strong>, vale ler antes: ele mostra o mapa do projeto inteiro e explica o que é um servidor, HTTP e JSON.</p>
+
+<p>Todo o código que aparece aqui foi <strong>copiado automaticamente</strong> dos arquivos do projeto na hora de gerar o PDF. Em cada bloco você vê o arquivo e as linhas, por exemplo <code>main.ts · linhas 161–170</code>. Assim você pode abrir o arquivo no VS Code e acompanhar.</p>
+
+<h2>Os tipos de caixa</h2>
+<div class="caixa conceito"><span class="rotulo">Conceito do zero</span><p>Explica uma ideia de programação ou da web que o código usa, sem supor que você já sabe.</p></div>
+<div class="caixa dica"><span class="rotulo">Dica</span><p>Um jeito prático de testar ou entender algo.</p></div>
+<div class="caixa atencao"><span class="rotulo">Atenção</span><p>Uma armadilha comum, ou um detalhe que já causou erro no projeto.</p></div>
+<div class="caixa autoria"><span class="rotulo">Quem fez</span><p>De quem é aquela parte do código, para você saber com quem conversar.</p></div>
+
+<h2>Os arquivos do backend</h2>
+<table>
+  <thead><tr><th>Arquivo</th><th>O que tem</th><th>Quem fez</th></tr></thead>
+  <tbody>
+    <tr><td><code>classes.ts</code></td><td>As classes do domínio (usuário, produto, reserva) e o banco de dados (SQLite).</td><td>Grupo todo; histórico de reservas pela Ellen; <code>pausado</code>/<code>ponto_venda</code> pela Helo</td></tr>
+    <tr><td><code>main.ts</code></td><td>A API: o servidor Express com todas as rotas que o app chama.</td><td>Murilo</td></tr>
+    <tr><td><code>chat.ts</code>, <code>chatRepositorio.ts</code>, <code>chatService.ts</code>, <code>menuChat.ts</code></td><td>O chat entre comprador e vendedor e um menu de terminal para testá-lo.</td><td>Ellen</td></tr>
+    <tr><td><code>relatorio.ts</code>, <code>menuRelatorio.ts</code></td><td>Relatório de clientes do vendedor (quem mais compra, taxa de cancelamento…).</td><td>Ellen</td></tr>
+    <tr><td><code>vendedorservice.ts</code>, <code>menuVendedor.ts</code></td><td>Regras do vendedor (pausar anúncio, ponto de venda, aceitar reserva) e um menu de terminal.</td><td>Helo</td></tr>
+    <tr><td><code>teste_api.ts</code></td><td>Testes automáticos da API (explicados no Guia 1).</td><td>Murilo</td></tr>
+  </tbody>
+</table>
+
+<h2>A ideia geral em uma figura</h2>
+<div class="fluxo">
+  <div class="no vermelho"><b>App (celular)</b><small>faz pedidos HTTP</small></div>
+  <div class="seta">→</div>
+  <div class="no azul"><b>main.ts</b><small>rotas: confere quem é, valida e responde</small></div>
+  <div class="seta">→</div>
+  <div class="no roxo"><b>classes.ts</b><small>usuario, produto, transacao (regras)</small></div>
+  <div class="seta">→</div>
+  <div class="no verde"><b>unifood.db</b><small>SQLite: os dados ficam salvos</small></div>
+</div>
+<p>O app nunca mexe no banco diretamente. Ele pede para a API ("quero reservar 2 brigadeiros"). A API confere se a pessoa está logada e se o pedido faz sentido, usa as <strong>classes</strong> para aplicar a regra (por exemplo, tirar 2 do estoque) e depois <strong>salva</strong> tudo no arquivo <code>unifood.db</code>.</p>
+
+<!-- ===================================================================== -->
+<h1 id="c2"><span class="cap">Capítulo 2</span>As classes do domínio (classes.ts)</h1>
+
+<p>"Domínio" é o assunto do sistema: no nosso caso, <strong>um marketplace do campus</strong>. As classes do domínio representam as coisas desse mundo: um <code>usuario</code>, um <code>produto</code> e uma <code>transacao</code> (a reserva de um produto). Elas ficam no arquivo <code>classes.ts</code>.</p>
+
+<div class="caixa conceito"><span class="rotulo">Conceito do zero: classe e objeto</span>
+<p>Uma <strong>classe</strong> é um molde. Ela diz quais dados (atributos) e quais ações (métodos) algo tem. Um <strong>objeto</strong> é uma coisa criada a partir do molde, com <code>new</code>.</p>
+<p>Exemplo: <code>class horario</code> é o molde; <code>new horario(10, 30)</code> cria um objeto que representa 10:30. O <code>constructor</code> é o método que roda na hora do <code>new</code> e preenche os atributos. Dentro da classe, <code>this</code> quer dizer "este objeto".</p>
+</div>
+
+<h2 id="c2-horario">horario e em_minutos</h2>
+<p>A classe mais simples do projeto guarda uma hora do dia:</p>
+<codigo arquivo="classes.ts" de="class horario{" ate="}"></codigo>
+<p>Por que o método <code>em_minutos()</code> existe? Para saber se um produto está à venda agora, precisamos comparar horários ("10:30 é depois de 08:00?"). Mas em JavaScript, comparar dois <strong>objetos</strong> com <code>&lt;</code> ou <code>&gt;</code> não funciona: o resultado é sempre <code>false</code>. A saída é transformar o horário em um <strong>número</strong>, a quantidade de minutos desde a meia-noite (10:30 → 10 × 60 + 30 = 630), e aí comparar números.</p>
+
+<div class="caixa atencao"><span class="rotulo">Atenção</span><p>Esse foi um erro real do projeto: a primeira versão de <code>esta_disponivel</code> fazia <code>this.horario_inicio &lt; hora</code> e sempre respondia "indisponível". O JavaScript transforma cada objeto no texto <code>"[object Object]"</code> e compara textos iguais. Por isso <code>em_minutos()</code> é usado em todo lugar.</p></div>
+
+<h2 id="c2-produto">produto, geral e comida: herança</h2>
+<p>O Unifood vende dois tipos de coisa: <strong>comida</strong> (brigadeiro, coxinha) e <strong>produtos gerais</strong> (livros, calculadoras). Os dois têm muito em comum: nome, preço, vendedor, estoque e horário. Para não repetir isso, usamos <strong>herança</strong>.</p>
+
+<div class="caixa conceito"><span class="rotulo">Conceito do zero: herança e classe abstrata</span>
+<p><strong>Herança</strong> é quando uma classe "filha" recebe tudo de uma classe "mãe" e acrescenta só o que é dela. Em TypeScript se escreve <code>class comida extends produto</code>. No construtor da filha, <code>super(...)</code> chama o construtor da mãe, e precisa ser a primeira coisa.</p>
+<p>Uma classe <strong>abstrata</strong> (<code>abstract class</code>) é uma mãe que não pode virar objeto sozinha: <code>new produto(...)</code> dá erro. Faz sentido, porque todo produto real é <em>ou</em> comida <em>ou</em> geral.</p>
+</div>
+
+<div class="diagrama">
+<svg width="520" height="230" viewBox="0 0 520 230" xmlns="http://www.w3.org/2000/svg" font-family="Jakarta, sans-serif">
+  <rect x="140" y="8" width="240" height="108" rx="8" fill="#fdecee" stroke="#ea1d2c" stroke-width="1.5"/>
+  <text x="260" y="28" text-anchor="middle" font-weight="800" font-size="13" fill="#1d1d1f">abstract class produto</text>
+  <text x="152" y="48" font-size="10" fill="#3a3a3c">id_produto, nome, preco, vendedor, quantidade</text>
+  <text x="152" y="63" font-size="10" fill="#3a3a3c">horario_inicio, horario_final, descricao</text>
+  <text x="152" y="78" font-size="10" fill="#3a3a3c">foto_url, criado_em, pausado, ponto_venda</text>
+  <text x="152" y="100" font-size="10" fill="#c8101e" font-weight="700">esta_disponivel(hora)</text>
+  <line x1="260" y1="116" x2="260" y2="140" stroke="#1d1d1f" stroke-width="1.5"/>
+  <line x1="130" y1="140" x2="390" y2="140" stroke="#1d1d1f" stroke-width="1.5"/>
+  <line x1="130" y1="140" x2="130" y2="160" stroke="#1d1d1f" stroke-width="1.5"/>
+  <line x1="390" y1="140" x2="390" y2="160" stroke="#1d1d1f" stroke-width="1.5"/>
+  <polygon points="260,116 254,128 266,128" fill="white" stroke="#1d1d1f" stroke-width="1.5"/>
+  <rect x="30" y="160" width="200" height="62" rx="8" fill="#eaf2fd" stroke="#2c6fd1" stroke-width="1.5"/>
+  <text x="130" y="180" text-anchor="middle" font-weight="800" font-size="12" fill="#1d1d1f">class geral</text>
+  <text x="42" y="198" font-size="10" fill="#3a3a3c">categoria (LIVROS, ELETRONICOS…)</text>
+  <text x="42" y="212" font-size="10" fill="#3a3a3c">condicao (NOVO ou USADO)</text>
+  <rect x="290" y="160" width="200" height="62" rx="8" fill="#e8f6ee" stroke="#1f8a4c" stroke-width="1.5"/>
+  <text x="390" y="180" text-anchor="middle" font-weight="800" font-size="12" fill="#1d1d1f">class comida</text>
+  <text x="302" y="198" font-size="10" fill="#3a3a3c">tipo (DOCE, SALGADO, BEBIDA…)</text>
+  <text x="302" y="212" font-size="10" fill="#3a3a3c">feito_no_dia (selo "Feito hoje")</text>
+</svg>
+<div class="legenda">O triângulo vazio é o símbolo de herança: <code>geral</code> e <code>comida</code> "são um" <code>produto</code>.</div>
+</div>
+
+<codigo arquivo="classes.ts" de="abstract class produto{" ate="}" titulo="A classe-mãe"></codigo>
+
+<p>Repare em três coisas:</p>
+<ul>
+  <li><strong>Atributos com valor padrão</strong>, como <code>descricao:string = ""</code> e <code>pausado:boolean = false</code>: todo produto novo já nasce com esses valores, sem precisar passar no construtor.</li>
+  <li><strong><code>id_produto?:string</code></strong> (o <code>?</code> quer dizer "opcional"): quando o produto vem do banco, ele já tem um id; quando é novo, a linha <code>id_produto ?? crypto.randomUUID()</code> gera um id aleatório. O operador <code>??</code> significa "se o da esquerda for vazio, use o da direita".</li>
+  <li><strong><code>esta_disponivel(hora)</code></strong> responde se dá para comprar agora: o anúncio não está pausado, tem estoque e a hora está entre o início (inclusive) e o fim (exclusive).</li>
+</ul>
+
+<codigo arquivo="classes.ts" de="class geral extends produto{" ate="}" titulo="Filha 1: produto geral"></codigo>
+<codigo arquivo="classes.ts" de="class comida extends produto{" ate="}" titulo="Filha 2: comida"></codigo>
+
+<div class="caixa atencao"><span class="rotulo">Atenção: a ordem dos parâmetros no super</span><p>O construtor de <code>comida</code> recebe o <code>tipo</code> <em>antes</em> do <code>id_produto</code>, mas a mãe não sabe o que é <code>tipo</code>. Por isso o <code>super(...)</code> passa só o que é da mãe, na ordem dela, e o <code>tipo</code> é guardado depois com <code>this.tipo = tipo</code>.</p></div>
+
+<div class="caixa conceito"><span class="rotulo">Conceito do zero: instanceof</span><p><code>p instanceof comida</code> pergunta "o objeto <code>p</code> foi criado com a classe <code>comida</code>?". Usamos isso em vários lugares para tratar comida e produto geral de forma diferente. Por exemplo, só comida tem <code>tipo</code>.</p></div>
+
+<div class="caixa autoria"><span class="rotulo">Quem fez</span><p>A transformação de <code>produto</code> em classe abstrata (antes era uma <code>interface</code> e as duas classes repetiam tudo) e o <code>esta_disponivel</code> são do Murilo. Os campos <code>pausado</code> e <code>ponto_venda</code> vieram da branch da Helo e agora ficam uma vez só, na mãe.</p></div>
+
+<h2 id="c2-usuario">usuario: cadastro e senha</h2>
+<p>Um <code>usuario</code> pode comprar e vender ao mesmo tempo. Ele guarda os dados da conta e três listas de reservas:</p>
+<codigo arquivo="classes.ts" de="class usuario{" max="40" titulo="Atributos e construtor"></codigo>
+<ul>
+  <li><code>transacoes_cliente</code>: as reservas <strong>pendentes</strong> que esta pessoa fez como cliente.</li>
+  <li><code>transacoes_vendedor</code>: as reservas <strong>pendentes</strong> que esta pessoa recebeu como vendedora.</li>
+  <li><code>historico_transacoes</code>: <strong>todas</strong> as vendas dela, inclusive as concluídas e canceladas. Foi criado pela Ellen para o relatório, e a API usa para mostrar o histórico.</li>
+</ul>
+
+<h3>Como a senha é guardada</h3>
+<div class="caixa conceito"><span class="rotulo">Conceito do zero: hash e salt</span>
+<p>Nunca se guarda a senha de verdade no banco. Se o arquivo vazasse, todo mundo veria as senhas. Em vez disso, guardamos um <strong>hash</strong>: o resultado de uma conta matemática que transforma a senha num texto embaralhado, e que não dá para desfazer.</p>
+<p>Para conferir o login, fazemos a mesma conta com a senha digitada e comparamos os resultados. O <strong>salt</strong> é um texto aleatório diferente para cada usuário, misturado à senha antes da conta. Ele faz com que duas pessoas com a mesma senha tenham hashes diferentes.</p>
+</div>
+<codigo arquivo="classes.ts" de="const TAMANHO_HASH = 64;" max="17"></codigo>
+<p><code>scryptSync</code> é a "conta lenta" que gera o hash. Ela é lenta de propósito, para dificultar que alguém tente milhões de senhas. <code>timingSafeEqual</code> compara os dois resultados sempre no mesmo tempo, para não dar pistas a um atacante que esteja cronometrando as respostas.</p>
+
+<codigo arquivo="classes.ts" de="const EMAIL_UNIFESP" max="9" titulo="Só e-mails da Unifesp"></codigo>
+<p>A expressão regular (<code>/^…unifesp\.br$/</code>) aceita <code>ana@unifesp.br</code> e também subdomínios como <code>aluno.unifesp.br</code>. O e-mail é guardado sempre em minúsculas e sem espaços (<code>trim().toLowerCase()</code>), para que <code>Ana@Unifesp.br</code> e <code>ana@unifesp.br</code> sejam a mesma conta.</p>
+
+<codigo arquivo="classes.ts" de="static cadastrar(" ate="}" titulo="Criar uma conta"></codigo>
+<p><code>static</code> quer dizer que o método é chamado na <strong>classe</strong>, e não num objeto: <code>usuario.cadastrar("Ana", "ana@unifesp.br", "", "12345678")</code>. Ele valida, gera o salt e o hash, e devolve o usuário novo. Se algo estiver errado, ele <strong>lança um erro</strong> (<code>throw new Error(...)</code>), e a API transforma esse erro numa resposta 400 (veja o capítulo 6).</p>
+<codigo arquivo="classes.ts" de="verificar_senha(senha: string): boolean" ate="}" titulo="Conferir o login"></codigo>
+
+<h3>Criar um produto</h3>
+<codigo arquivo="classes.ts" de="    criar_produto(" ate="}"></codigo>
+<p>O próprio usuário cria o produto e já se coloca como vendedor (<code>this</code>). Se veio um <code>tipo</code>, nasce uma <code>comida</code>; se não veio, um <code>geral</code>. O método só <strong>cria</strong> o objeto: quem coloca na lista do mercado e salva no banco é a rota da API.</p>
+
+<h2 id="c2-transacao">transacao: a reserva</h2>
+<p>Quando um cliente reserva um produto, nasce uma <code>transacao</code>. Ela liga o vendedor, o comprador e o produto, guarda a quantidade e controla o andamento da reserva.</p>
+<codigo arquivo="classes.ts" de="class transacao{" ate="}"></codigo>
+
+<p>Os campos mais importantes:</p>
+<table>
+  <thead><tr><th>Campo</th><th>Para que serve</th></tr></thead>
+  <tbody>
+    <tr><td><code>status</code></td><td><code>"pendente"</code>, <code>"concluida"</code> ou <code>"cancelada"</code>.</td></tr>
+    <tr><td><code>confirmacao_vendedor</code></td><td><code>true</code> quando o vendedor aceitou a reserva.</td></tr>
+    <tr><td><code>confirmacao_comprador</code></td><td><code>true</code> quando o pagamento foi feito (o vendedor marca).</td></tr>
+    <tr><td><code>expira_em</code></td><td>Data e hora em que a reserva expira se ninguém fizer nada: 5 dias depois de criada.</td></tr>
+    <tr><td><code>preco_unitario</code></td><td>O preço <strong>no momento da reserva</strong>. Se o vendedor mudar o preço depois, o histórico não muda.</td></tr>
+    <tr><td><code>id_pedido</code></td><td>Reservas feitas juntas (na mesma compra) têm o mesmo pedido. O relatório usa isso.</td></tr>
+    <tr><td><code>horario_retirada</code>, <code>observacao</code></td><td>Quando o cliente disse que vai buscar e o recado dele, escolhidos no app.</td></tr>
+  </tbody>
+</table>
+
+<div class="caixa conceito"><span class="rotulo">Conceito do zero: timer (setTimeout)</span>
+<p><code>setTimeout(funcao, ms)</code> agenda uma função para rodar depois de um tempo. A transação agenda, para daqui a 5 dias, a função <code>onExpirar</code>, que cancela a reserva e devolve o produto ao estoque. Se a reserva terminar antes, <code>cancelar_timer()</code> desmarca o agendamento.</p>
+<p>O <code>unref()</code> avisa ao programa que esse timer não deve impedir que ele seja encerrado.</p>
+</div>
+
+<h3>Os métodos que mexem nas reservas (dentro de usuario)</h3>
+<codigo arquivo="classes.ts" de="//id_pedido: passe o mesmo em todas as reservas" ate="}" titulo="Reservar"></codigo>
+<ol class="passos">
+  <li>Se o anúncio está <strong>pausado</strong> (regra da Helo), não reserva.</li>
+  <li>Se não tem estoque suficiente, ou a quantidade é zero ou negativa, não reserva.</li>
+  <li>Cria a transação, <strong>tira a quantidade do estoque</strong> (o produto fica separado para o cliente) e coloca a reserva em três listas: pendentes do cliente, pendentes do vendedor e histórico do vendedor.</li>
+  <li>Devolve a transação criada, ou <code>undefined</code> se não deu. Assim a API sabe o que aconteceu.</li>
+</ol>
+
+<codigo arquivo="classes.ts" de="cancelar_reserva(t:transacao){" ate="}" titulo="Cancelar"></codigo>
+<p>Cancelar tira a reserva das listas de pendentes, desmarca o timer, <strong>devolve a quantidade ao estoque</strong> e marca como cancelada. A reserva continua no histórico, porque o relatório da Ellen conta as canceladas.</p>
+
+<codigo arquivo="classes.ts" de="finalizando_compra(t:transacao):void{" ate="}" titulo="Finalizar a venda"></codigo>
+<codigo arquivo="classes.ts" de="//o vendedor marca a reserva como paga" ate="}" titulo="Marcar como paga (só o vendedor)"></codigo>
+<p>A venda só é finalizada quando as duas confirmações estão <code>true</code>. Quem garante que recebeu o dinheiro é o vendedor, então <code>marcar_como_paga</code> liga as duas de uma vez e finaliza. Isso foi uma decisão do grupo: <em>não é responsabilidade do cliente</em> confirmar o pagamento.</p>
+
+<codigo arquivo="classes.ts" de="remover_transacao(t:transacao):boolean{" ate="}"></codigo>
+<div class="caixa conceito"><span class="rotulo">Conceito do zero: findIndex e splice</span><p><code>lista.findIndex(condição)</code> devolve a posição do primeiro item que satisfaz a condição, ou <code>-1</code> se nenhum satisfaz. <code>lista.splice(posição, 1)</code> remove um item daquela posição.</p></div>
+
+<h2 id="c2-ciclo">O ciclo de vida de uma reserva</h2>
+<div class="diagrama">
+<svg width="600" height="190" viewBox="0 0 600 190" xmlns="http://www.w3.org/2000/svg" font-family="Jakarta, sans-serif">
+  <defs><marker id="s" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#1d1d1f"/></marker></defs>
+  <rect x="10" y="60" width="120" height="44" rx="22" fill="#fff6e0" stroke="#e0a100" stroke-width="1.5"/>
+  <text x="70" y="87" text-anchor="middle" font-weight="800" font-size="12">PENDENTE</text>
+  <rect x="235" y="60" width="130" height="44" rx="22" fill="#eaf2fd" stroke="#2c6fd1" stroke-width="1.5"/>
+  <text x="300" y="87" text-anchor="middle" font-weight="800" font-size="12">CONFIRMADA</text>
+  <rect x="465" y="20" width="125" height="44" rx="22" fill="#e8f6ee" stroke="#1f8a4c" stroke-width="1.5"/>
+  <text x="527" y="47" text-anchor="middle" font-weight="800" font-size="12">CONCLUÍDA</text>
+  <rect x="465" y="120" width="125" height="44" rx="22" fill="#f2f2f5" stroke="#6e6e73" stroke-width="1.5"/>
+  <text x="527" y="147" text-anchor="middle" font-weight="800" font-size="12">CANCELADA</text>
+  <line x1="130" y1="82" x2="233" y2="82" stroke="#1d1d1f" stroke-width="1.4" marker-end="url(#s)"/>
+  <text x="182" y="74" text-anchor="middle" font-size="9.5">vendedor aceita</text>
+  <line x1="365" y1="72" x2="463" y2="45" stroke="#1d1d1f" stroke-width="1.4" marker-end="url(#s)"/>
+  <text x="408" y="48" text-anchor="middle" font-size="9.5">vendedor marca paga</text>
+  <line x1="365" y1="92" x2="463" y2="137" stroke="#1d1d1f" stroke-width="1.4" marker-end="url(#s)"/>
+  <path d="M70,104 C70,170 300,175 463,150" fill="none" stroke="#1d1d1f" stroke-width="1.4" marker-end="url(#s)"/>
+  <path d="M70,60 C90,8 300,10 463,38" fill="none" stroke="#1d1d1f" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#s)"/>
+  <text x="268" y="185" text-anchor="middle" font-size="9.5">cliente ou vendedor cancela · ou expira em 5 dias (o estoque volta)</text>
+  <text x="268" y="14" text-anchor="middle" font-size="9.5">marcar como paga direto (sem aceitar antes)</text>
+</svg>
+<div class="legenda">No código, PENDENTE e CONFIRMADA são o mesmo <code>status = "pendente"</code>; a diferença é o <code>confirmacao_vendedor</code>. A API faz essa separação (capítulo 6).</div>
+</div>
+
+<div class="caixa fixar"><span class="rotulo">Para fixar (capítulo 2)</span>
+<ol>
+  <li>Por que <code>new produto(...)</code> dá erro, mas <code>new comida(...)</code> funciona?</li>
+  <li>O que acontece com o estoque quando um cliente reserva? E quando cancela?</li>
+  <li>Por que guardamos <code>preco_unitario</code> na reserva, se o produto já tem <code>preco</code>?</li>
+  <li>Por que não dá para comparar dois horários com <code>&lt;</code>?</li>
+</ol>
+</div>
+
+<!-- ===================================================================== -->
+<h1 id="c3"><span class="cap">Capítulo 3</span>O banco de dados (SQLite)</h1>
+
+<p>Enquanto o servidor está ligado, os dados ficam na memória, em objetos. Mas a memória some quando o programa fecha. Para não perder nada, gravamos tudo num <strong>banco de dados</strong>: o arquivo <code>unifood.db</code>.</p>
+
+<div class="caixa conceito"><span class="rotulo">Conceito do zero: banco de dados e SQL</span>
+<p>O <strong>SQLite</strong> é um banco de dados que fica num único arquivo. Os dados ficam em <strong>tabelas</strong>, como planilhas: cada <strong>linha</strong> é um registro (um usuário) e cada <strong>coluna</strong> é um campo (nome, e-mail…).</p>
+<p>Conversamos com o banco em <strong>SQL</strong>: <code>CREATE TABLE</code> cria uma tabela, <code>INSERT</code> insere uma linha, <code>SELECT</code> lê, <code>DELETE</code> apaga e <code>ALTER TABLE … ADD COLUMN</code> acrescenta uma coluna.</p>
+<p>A <strong>chave primária</strong> (<code>PRIMARY KEY</code>) é a coluna que identifica cada linha, o id. Uma <strong>chave estrangeira</strong> (<code>FOREIGN KEY</code>) diz que uma coluna aponta para outra tabela: <code>produtos.vendedor</code> aponta para <code>usuarios.id_user</code>, e o banco não deixa existir um produto de um vendedor que não existe.</p>
+</div>
+
+<h2 id="c3-tabelas">As tabelas</h2>
+<codigo arquivo="classes.ts" de="private criar_tabelas():void{" ate="}"></codigo>
+<p><code>CREATE TABLE IF NOT EXISTS</code> só cria a tabela se ela ainda não existir. Assim o mesmo código serve tanto na primeira vez quanto nas próximas.</p>
+
+<div class="duas-colunas">
+<table>
+  <thead><tr><th colspan="2">usuarios</th></tr></thead>
+  <tbody>
+    <tr><td><b>id_user</b></td><td>chave primária</td></tr>
+    <tr><td>nome, email (único)</td><td>texto</td></tr>
+    <tr><td>senha_hash, salt</td><td>senha protegida</td></tr>
+    <tr><td>numero_telefone</td><td>texto</td></tr>
+    <tr><td>numero_de_compras/vendas</td><td>contadores</td></tr>
+    <tr><td>curso, campus, foto_url</td><td>perfil do app</td></tr>
+  </tbody>
+</table>
+<table>
+  <thead><tr><th colspan="2">produtos</th></tr></thead>
+  <tbody>
+    <tr><td><b>id_produto</b></td><td>chave primária</td></tr>
+    <tr><td>vendedor</td><td>→ usuarios.id_user</td></tr>
+    <tr><td>nome, preco, quantidade</td><td></td></tr>
+    <tr><td>inicio_/final_horas e _minutos</td><td>horário</td></tr>
+    <tr><td>tipo_produto</td><td>"comida" ou "geral"</td></tr>
+    <tr><td>tipo / categoria / condicao</td><td>dependem do tipo</td></tr>
+    <tr><td>descricao, foto_url, criado_em</td><td>feed</td></tr>
+    <tr><td>feito_no_dia, pausado, ponto_venda</td><td>0/1 e texto</td></tr>
+  </tbody>
+</table>
+<table>
+  <thead><tr><th colspan="2">transacoes</th></tr></thead>
+  <tbody>
+    <tr><td><b>id_transaction</b></td><td>chave primária</td></tr>
+    <tr><td>id_vendedor, id_comprador</td><td>→ usuarios</td></tr>
+    <tr><td>id_produto</td><td>→ produtos</td></tr>
+    <tr><td>quantidade, expira_em</td><td></td></tr>
+    <tr><td>confirmacao_comprador/vendedor</td><td>0 ou 1</td></tr>
+    <tr><td>status, id_pedido</td><td>histórico (Ellen)</td></tr>
+    <tr><td>data_criacao, data_finalizacao</td><td>datas</td></tr>
+    <tr><td>preco_unitario, horario_retirada, observacao</td><td></td></tr>
+  </tbody>
+</table>
+<table>
+  <thead><tr><th colspan="2">conversas e mensagens (chat da Ellen)</th></tr></thead>
+  <tbody>
+    <tr><td>conversas</td><td>id, os dois usuários, produto (opcional)</td></tr>
+    <tr><td>mensagens</td><td>id, conversa, autor, texto, data, lida</td></tr>
+  </tbody>
+</table>
+</div>
+
+<div class="caixa atencao"><span class="rotulo">Atenção: SQLite não tem booleano nem "undefined"</span><p>Verdadeiro/falso vira <code>1</code>/<code>0</code> na hora de salvar (<code>u.pausado ? 1:0</code>) e volta a ser booleano na hora de ler (<code>l.pausado !== 0</code>). E o SQLite não aceita <code>undefined</code>: por isso o código usa <code>?? null</code> nos campos opcionais.</p></div>
+
+<h3>Colunas novas sem perder dados</h3>
+<p>Quando o projeto ganhou campos novos (histórico, foto, legenda, pausado…), quem já tinha um <code>unifood.db</code> antigo ficaria com tabelas sem essas colunas. A Ellen resolveu isso com um padrão que depois foi usado em todas as tabelas: perguntar ao banco quais colunas existem (<code>PRAGMA table_info</code>) e acrescentar só as que faltam.</p>
+<codigo arquivo="classes.ts" de="private atualizar_tabela_transacoes():void{" ate="}"></codigo>
+
+<h2 id="c3-repos">Repositórios: salvar e carregar</h2>
+<p>Um <strong>repositório</strong> é uma classe que sabe gravar e ler <em>uma</em> tabela. Temos um para usuários, um para produtos e um para transações. Cada um tem dois métodos:</p>
+<ul>
+  <li><code>salvar(m)</code>: apaga a tabela e grava de novo tudo o que está no mercado (na memória).</li>
+  <li><code>carregar()</code>: lê as linhas da tabela e devolve dados "crus", ainda não transformados em objetos.</li>
+</ul>
+<codigo arquivo="classes.ts" de="salvar(m:mercado){" apos="class sqliteProdutosRepositorio" ate="}" titulo="Salvar os produtos"></codigo>
+<p>O <code>prepare(...)</code> prepara um comando SQL com "buracos" (<code>:nome</code>, <code>:preco</code>…), e o <code>run({...})</code> roda o comando preenchendo os buracos. Isso é mais seguro do que montar o SQL juntando textos, porque o banco nunca confunde um dado com um comando.</p>
+
+<codigo arquivo="classes.ts" de="function todas_transacoes" ate="}" titulo="Quais transações vão para o banco"></codigo>
+<p>Uma reserva pendente está em duas listas (pendentes do vendedor e histórico). O <code>Map</code> usa o id como chave e, por isso, guarda cada transação uma vez só.</p>
+
+<h2 id="c3-mercado">carregar_mercado e salvar_mercado_sqlite</h2>
+<p>O "mercado" é um objeto com duas listas, <code>usuarios</code> e <code>produtos</code>: todo o estado do sistema na memória. O <code>carregar_mercado</code> lê as três tabelas e <strong>reconstrói os objetos</strong>, ligando cada um ao outro.</p>
+<codigo arquivo="classes.ts" de="function carregar_mercado(" max="19" titulo="Parte 1: os usuários"></codigo>
+<p>Os usuários vão para um <code>Map</code> (um "dicionário" de id → objeto). Assim, quando lermos um produto que diz <code>vendedor = "abc"</code>, encontramos rapidamente o objeto do usuário <code>abc</code>.</p>
+<codigo arquivo="classes.ts" de="const produtos = new Map<string, produto>();" max="21" titulo="Parte 2: os produtos"></codigo>
+<p>Aqui está um ponto importante de POO: no banco, o produto guarda só o <strong>id</strong> do vendedor (um texto). Na memória, o produto guarda o <strong>objeto</strong> vendedor inteiro. Por isso, no app, dá para fazer <code>produto.vendedor.nome</code>.</p>
+<codigo arquivo="classes.ts" de="for (const a of repo_transacoes.carregar()){" max="34" titulo="Parte 3: as reservas"></codigo>
+<p>Toda transação vai para o histórico do vendedor. As que já terminaram param ali (<code>continue</code>). As pendentes ganham um timer com o tempo que falta para expirar e voltam para as listas de pendentes.</p>
+
+<codigo arquivo="classes.ts" de="function salvar_mercado_sqlite(" ate="}" titulo="Salvar tudo de uma vez"></codigo>
+<div class="caixa conceito"><span class="rotulo">Conceito do zero: transação do banco (BEGIN / COMMIT / ROLLBACK)</span>
+<p>Não confunda com a nossa classe <code>transacao</code>. No banco, uma <strong>transação</strong> é um pacote de comandos que acontece "tudo ou nada": <code>BEGIN</code> abre o pacote, <code>COMMIT</code> confirma tudo e <code>ROLLBACK</code> desfaz tudo se algo der errado no meio. Assim o banco nunca fica pela metade, por exemplo com os usuários salvos e os produtos não.</p>
+</div>
+
+<div class="caixa dica"><span class="rotulo">Por que o mercado fica na memória?</span><p>É simples e rápido: cada rota lê e altera objetos normais (<code>mercado.produtos</code>), e depois chama <code>salvar()</code>. O custo é que <code>salvar()</code> regrava as tabelas inteiras a cada alteração. Para o tamanho do nosso app, isso é rápido o bastante.</p></div>
+
+<div class="caixa fixar"><span class="rotulo">Para fixar (capítulo 3)</span>
+<ol start="5">
+  <li>Qual a diferença entre o produto no banco e o produto na memória, em relação ao vendedor?</li>
+  <li>O que acontece se der erro no meio do <code>salvar_mercado_sqlite</code>?</li>
+  <li>Por que o <code>atualizar_tabela_…</code> usa <code>PRAGMA table_info</code> antes do <code>ALTER TABLE</code>?</li>
+</ol>
+</div>
+
+<!-- ===================================================================== -->
+<h1 id="c4"><span class="cap">Capítulo 4</span>A API (main.ts), parte 1: o servidor e as respostas</h1>
+
+<div class="caixa conceito"><span class="rotulo">Conceito do zero: API, rota e Express</span>
+<p>Uma <strong>API</strong> é o "balcão de atendimento" do servidor: o app faz um pedido e recebe uma resposta. Cada tipo de pedido é uma <strong>rota</strong>, formada por um <strong>método</strong> e um <strong>caminho</strong>:</p>
+<ul>
+  <li><code>GET /api/feed</code>: me dá os produtos disponíveis;</li>
+  <li><code>POST /api/reservas</code>: crie uma reserva.</li>
+</ul>
+<p>O método diz o que fazer: GET lê, POST cria, PUT substitui, PATCH muda uma parte e DELETE apaga. O caminho diz com o quê.</p>
+<p>O <strong>Express</strong> é uma biblioteca que facilita escrever rotas: <code>app.get(caminho, função)</code> diz "quando chegar um GET nesse caminho, rode esta função". A função recebe <code>req</code> (o pedido) e <code>res</code> (a resposta).</p>
+</div>
+
+<h2>Ligando tudo quando o servidor sobe</h2>
+<codigo arquivo="main.ts" de="const banco =  new sqliteBanco(" ate="const conversas = repo_chat.carregar(mercado);"></codigo>
+<p>Quando o servidor liga, ele abre o banco, carrega o mercado para a memória e cria duas peças das colegas: o <strong>serviço da Helo</strong>, que recebe o mercado e a função <code>salvar</code> como "gancho", e o <strong>chat da Ellen</strong>, montado com os mesmos usuários e produtos. Assim existe <strong>uma cópia só</strong> dos dados, compartilhada por todo mundo.</p>
+
+<codigo arquivo="main.ts" de="app.use(express.json(" max="2" titulo="Configurações do Express"></codigo>
+<ul>
+  <li><code>express.json()</code> transforma o corpo dos pedidos, que chega como texto JSON, num objeto em <code>req.body</code>. O limite de 8 MB é por causa das fotos.</li>
+  <li><code>express.static("uploads")</code> faz os arquivos da pasta <code>uploads</code> virarem endereços: a foto <code>uploads/abc.webp</code> fica acessível em <code>/uploads/abc.webp</code>.</li>
+</ul>
+<codigo arquivo="main.ts" de="app.listen(3000" max="1"></codigo>
+<p>Por fim, o servidor começa a "escutar" na <strong>porta 3000</strong>. Uma porta é como um número de guichê: o app manda os pedidos para <code>localhost:3000</code>.</p>
+
+<h2>O formato das respostas: as funções *_json</h2>
+<p>A API responde em <strong>JSON</strong>. Mas nunca mandamos os objetos das classes diretamente, por dois motivos:</p>
+<ol>
+  <li><strong>Segurança:</strong> o <code>usuario</code> tem <code>senha_hash</code> e <code>salt</code>. Se mandássemos o produto inteiro, o vendedor iria junto, com a senha protegida dele.</li>
+  <li><strong>Referência circular:</strong> o produto aponta para o vendedor, o vendedor aponta para as reservas, e as reservas apontam para o produto… O <code>res.json</code> entraria em loop e daria erro.</li>
+</ol>
+<p>Por isso existem funções que montam um objeto novo, só com o que pode sair:</p>
+<codigo arquivo="main.ts" de="function usuario_json" ate="}"></codigo>
+<codigo arquivo="main.ts" de="function produto_json" ate="}"></codigo>
+<p>Repare: do vendedor vai só <code>id</code>, <code>nome</code> e <code>fotoUrl</code>. As outras funções do mesmo tipo são <code>vendedor_json</code> (perfil público, sem e-mail e telefone), <code>reserva_json</code>, <code>mensagem_json</code> e <code>conversa_json</code>. Os nomes dos campos vão em <strong>camelCase</strong> (<code>horaInicio</code>), que é o padrão do JavaScript no app.</p>
+
+<h3>Horários e datas</h3>
+<codigo arquivo="main.ts" de="function ler_hora" ate="}"></codigo>
+<p>O app manda horários como texto, <code>"08:30"</code>. A função confere o formato com uma expressão regular (dois dígitos, dois-pontos, dois dígitos), separa as partes e cria um <code>horario</code>. Se algo estiver errado, devolve <code>undefined</code>, e a rota responde com erro. Na volta, <code>hora_texto</code> faz o caminho contrário: <code>horario(9, 5)</code> vira <code>"09:05"</code>.</p>
+
+<h2>Fotos: do celular para a pasta uploads</h2>
+<p>O app reduz a foto no próprio celular e envia como uma <strong>data URL</strong>: um texto que começa com <code>data:image/webp;base64,</code> e contém a imagem inteira codificada em letras e números.</p>
+<codigo arquivo="main.ts" de="function salvar_foto" ate="}"></codigo>
+<div class="caixa atencao"><span class="rotulo">Atenção: segurança no upload</span>
+<ul>
+  <li>Só aceitamos <strong>JPG, PNG ou WEBP</strong>. Se aceitássemos qualquer arquivo, alguém poderia mandar uma página HTML maliciosa, que nosso servidor passaria a servir.</li>
+  <li>O limite é de <strong>5 MB</strong>, para ninguém lotar o disco.</li>
+  <li>O <strong>nome do arquivo é sempre um id aleatório</strong>, nunca um nome vindo de fora. Um nome como <code>../../main.ts</code> poderia sobrescrever o nosso código.</li>
+</ul>
+</div>
+<codigo arquivo="main.ts" de="function ler_foto" ate="}" titulo="Manter, trocar ou tirar a foto"></codigo>
+
+<!-- ===================================================================== -->
+<h1 id="c5"><span class="cap">Capítulo 5</span>A API, parte 2: login, sessão e permissões</h1>
+
+<div class="caixa conceito"><span class="rotulo">Conceito do zero: HTTP não tem memória, e o cookie resolve</span>
+<p>Cada pedido HTTP chega "sozinho": o servidor não sabe que o pedido anterior era da Ana. A solução é a <strong>sessão</strong>:</p>
+<ol>
+  <li>No login, o servidor confere a senha e gera um <strong>token</strong>, um texto aleatório impossível de adivinhar.</li>
+  <li>Ele guarda "token → id da Ana" num <code>Map</code> e manda o token ao navegador num <strong>cookie</strong>.</li>
+  <li>O navegador devolve esse cookie <strong>automaticamente</strong> em todo pedido seguinte. O servidor procura o token no <code>Map</code> e sabe que é a Ana.</li>
+</ol>
+<p>O cookie é <strong>HttpOnly</strong>: o JavaScript da página não consegue lê-lo, o que protege a sessão caso alguém consiga injetar um script no site.</p>
+</div>
+
+<codigo arquivo="main.ts" de="const sessoes = new Map" max="1"></codigo>
+<codigo arquivo="main.ts" de="function ler_token" ate="}"></codigo>
+<codigo arquivo="main.ts" de="function usuario_logado" ate="}"></codigo>
+
+<h2>O middleware exigir_login</h2>
+<div class="caixa conceito"><span class="rotulo">Conceito do zero: middleware</span><p>Um <strong>middleware</strong> é uma função que roda <strong>antes</strong> da rota. Ela pode barrar o pedido (respondendo um erro) ou liberar, chamando <code>next()</code>. Ela se coloca entre o caminho e a função da rota: <code>app.post("/api/reservas", exigir_login, (req, res) => …)</code>.</p></div>
+<codigo arquivo="main.ts" de="function exigir_login" ate="}"></codigo>
+<p>Toda rota que precisa de login usa o <code>exigir_login</code>. Dentro dela, o usuário logado está em <code>res.locals.usuario</code>, e por isso quase todas as rotas começam com <code>const eu: usuario = res.locals.usuario;</code>.</p>
+
+<div class="caixa atencao"><span class="rotulo">Atenção: as sessões ficam só na memória</span><p>O <code>Map</code> de sessões some quando o servidor reinicia. Com o <code>deno task dev</code>, isso acontece a cada vez que você salva um arquivo, e todo mundo precisa entrar de novo. Para resolver, seria preciso guardar as sessões numa tabela do banco.</p></div>
+
+<h2>Os códigos de resposta (status HTTP)</h2>
+<p>Toda resposta tem um número que diz se deu certo. Usamos sempre o mesmo formato de erro: <code>{ "erro": { "codigo": "…", "mensagem": "…" } }</code>. A <code>mensagem</code> é pensada para aparecer direto na tela do app.</p>
+<table>
+  <thead><tr><th>Status</th><th>Significado</th><th>Exemplo no Unifood</th></tr></thead>
+  <tbody>
+    <tr><td><b>200</b></td><td>Deu certo</td><td>Listar o feed, editar um produto</td></tr>
+    <tr><td><b>201</b></td><td>Criado</td><td>Cadastro, novo produto, nova reserva</td></tr>
+    <tr><td><b>204</b></td><td>Deu certo e não há nada para responder</td><td>Sair, remover produto</td></tr>
+    <tr><td><b>400</b></td><td>O pedido veio errado</td><td>Preço negativo, e-mail que não é da Unifesp</td></tr>
+    <tr><td><b>401</b></td><td>Não sei quem você é (faça login)</td><td>Criar produto sem estar logado</td></tr>
+    <tr><td><b>403</b></td><td>Sei quem você é, mas isso não é seu</td><td>Editar o produto de outra pessoa</td></tr>
+    <tr><td><b>404</b></td><td>Não existe (ou você não pode ver)</td><td>Reserva de outras pessoas</td></tr>
+    <tr><td><b>409</b></td><td>Existe, mas a situação atual impede</td><td>Remover produto com reservas, reservar anúncio pausado</td></tr>
+    <tr><td><b>500</b></td><td>Erro inesperado no servidor</td><td>Um bug</td></tr>
+  </tbody>
+</table>
+
+<div class="caixa fixar"><span class="rotulo">Para fixar (capítulos 4 e 5)</span>
+<ol start="8">
+  <li>Por que a rota não pode simplesmente fazer <code>res.json(produto)</code>?</li>
+  <li>Quem manda o cookie de volta para o servidor a cada pedido?</li>
+  <li>Qual a diferença entre 401 e 403?</li>
+</ol>
+</div>
+
+<!-- ===================================================================== -->
+<h1 id="c6"><span class="cap">Capítulo 6</span>A API, parte 3: as rotas, uma por uma</h1>
+<p>Todas as rotas seguem o mesmo roteiro: <strong>(1)</strong> descobrir quem é o usuário, se precisar; <strong>(2)</strong> ler e conferir os dados do pedido; <strong>(3)</strong> achar o que vai ser mexido e conferir se pertence ao usuário; <strong>(4)</strong> aplicar a regra usando as classes; <strong>(5)</strong> <code>salvar()</code>; <strong>(6)</strong> responder com o JSON.</p>
+
+<div class="caixa dica"><span class="rotulo">O return antes do res.status</span><p>Você vai ver muito <code>return res.status(400).json(...)</code>. O <code>return</code> faz a função parar ali. Sem ele, o código continuaria e tentaria responder duas vezes, o que dá erro no Express.</p></div>
+
+<h2>Autenticação</h2>
+<codigo arquivo="main.ts" de="app.post(&quot;/api/auth/cadastro&quot;" ate="})" titulo="POST /api/auth/cadastro"></codigo>
+<p>Lê os campos do corpo, confere se são textos, normaliza o e-mail, garante que ele não está em uso (409) e chama <code>usuario.cadastrar</code> dentro de um <code>try/catch</code>. Se a classe lançar um erro (e-mail que não é da Unifesp, senha curta), a mensagem dela vira a resposta 400.</p>
+<div class="caixa conceito"><span class="rotulo">Conceito do zero: try / catch</span><p><code>try { … } catch (e) { … }</code> tenta rodar um bloco. Se algo lá dentro lançar um erro (<code>throw</code>), o programa pula para o <code>catch</code> em vez de quebrar. <code>(e as Error).message</code> pega o texto do erro.</p></div>
+
+<codigo arquivo="main.ts" de="app.post(&quot;/api/auth/entrar&quot;" ate="})" titulo="POST /api/auth/entrar"></codigo>
+<p>Repare que e-mail inexistente e senha errada dão a <strong>mesma</strong> mensagem. Se fossem diferentes, alguém poderia descobrir quais e-mails têm conta no app.</p>
+<codigo arquivo="main.ts" de="app.post(&quot;/api/auth/sair&quot;" ate="})" titulo="POST /api/auth/sair"></codigo>
+<p>Sair <strong>apaga a sessão do Map</strong>, além do cookie. Assim, mesmo que alguém tenha copiado o token antes, ele deixa de valer.</p>
+
+<h2>Produtos</h2>
+<p>As validações de criar e editar são as mesmas, então ficam numa função só: <code>ler_dados_produto</code>. Ela devolve <strong>um texto</strong> (a mensagem de erro) ou <strong>os dados prontos</strong>, e a rota decide com <code>typeof dados === "string"</code>.</p>
+<codigo arquivo="main.ts" de="function ler_dados_produto" max="34" titulo="Validações (começo)"></codigo>
+<codigo arquivo="main.ts" de="app.post(&quot;/api/minha-loja/produtos&quot;, exigir_login" ate="})" titulo="POST /api/minha-loja/produtos: criar"></codigo>
+
+<codigo arquivo="main.ts" de="app.put(&quot;/api/minha-loja/produtos/:id&quot;" ate="})" titulo="PUT /api/minha-loja/produtos/:id: editar"></codigo>
+<div class="caixa conceito"><span class="rotulo">Conceito do zero: parâmetro na URL</span><p>O <code>:id</code> no caminho é um "buraco": no pedido <code>/api/minha-loja/produtos/abc123</code>, o Express coloca <code>"abc123"</code> em <code>req.params.id</code>. O <code>String(...)</code> em volta é só para agradar o TypeScript.</p></div>
+<p>A edição altera <strong>o próprio objeto</strong>, em vez de criar outro. Assim, as reservas que apontam para esse produto continuam valendo. Uma comida não pode virar produto geral nem o contrário, porque um objeto não troca de classe.</p>
+
+<codigo arquivo="main.ts" de="app.delete(&quot;/api/minha-loja/produtos/:id&quot;" ate="})" titulo="DELETE /api/minha-loja/produtos/:id: remover"></codigo>
+<p>Um produto que já apareceu em alguma reserva <strong>não pode ser apagado</strong>: a reserva ficaria apontando para algo que não existe, e o banco recusaria salvar por causa da chave estrangeira. Se não houver reservas, o produto sai da lista (<code>indexOf</code> + <code>splice</code>) e a foto é apagada.</p>
+
+<codigo arquivo="main.ts" de="app.post(&quot;/api/minha-loja/produtos/:id/estoque&quot;" ate="})" titulo="POST …/:id/estoque: somar ou tirar"></codigo>
+<codigo arquivo="main.ts" de="app.post(&quot;/api/minha-loja/produtos/:id/pausar&quot;" ate="})" titulo="POST …/:id/pausar (usa o serviço da Helo)"></codigo>
+<p>A troca de pausado/ativo é feita pelo <code>alternarPausa</code> do serviço da Helo (capítulo 8). A rota <code>…/reativar</code> é igual, com a regra dela: não dá para reativar um anúncio com estoque zerado.</p>
+
+<h2>Feed e busca</h2>
+<codigo arquivo="main.ts" de="app.get(&quot;/api/feed&quot;" ate="})" titulo="GET /api/feed"></codigo>
+<p>O feed percorre todos os produtos e junta os que estão disponíveis agora. Por isso o horário atual é calculado <strong>uma vez</strong>, antes do <code>for</code>: assim todos os produtos são avaliados no mesmo instante.</p>
+
+<codigo arquivo="main.ts" de="app.get(&quot;/api/produtos&quot;, (req, res)" max="62" titulo="GET /api/produtos: busca com filtros (começo)"></codigo>
+<p>Tudo o que vem depois do <code>?</code> na URL chega em <code>req.query</code>, sempre como <strong>texto</strong>. Por isso o preço passa por <code>Number(...)</code> e é conferido com <code>Number.isNaN</code>. Cada <code>if</code> do <code>for</code> testa um filtro: se o produto não passa, o <code>continue</code> pula para o próximo. Os que passam em todos vão para a lista, que no fim é ordenada com <code>sort</code>.</p>
+<table>
+  <thead><tr><th>Filtro</th><th>Exemplo</th><th>O que faz</th></tr></thead>
+  <tbody>
+    <tr><td><code>texto</code></td><td><code>?texto=brigadeiro</code></td><td>Procura no nome e no tipo da comida, sem diferenciar maiúsculas.</td></tr>
+    <tr><td><code>tipo</code></td><td><code>?tipo=ALIMENTO</code></td><td><code>ALIMENTO</code> = comida, <code>ITEM</code> = produto geral.</td></tr>
+    <tr><td><code>categorias</code></td><td><code>?categorias=doce,salgado</code></td><td>Uma ou mais categorias, separadas por vírgula.</td></tr>
+    <tr><td><code>precoMin</code>, <code>precoMax</code></td><td><code>?precoMin=3&amp;precoMax=10</code></td><td>Faixa de preço.</td></tr>
+    <tr><td><code>vendedorId</code></td><td><code>?vendedorId=…</code></td><td>Só os produtos de uma pessoa.</td></tr>
+    <tr><td><code>disponivelAgora</code></td><td><code>?disponivelAgora=true</code></td><td>Mesmo critério do feed.</td></tr>
+    <tr><td><code>ordenarPor</code></td><td><code>?ordenarPor=MENOR_PRECO</code></td><td><code>RELEVANCIA</code>, <code>MENOR_PRECO</code>, <code>MAIOR_PRECO</code> ou <code>RECENTES</code>.</td></tr>
+  </tbody>
+</table>
+<p>Anúncios <strong>pausados</strong> nunca aparecem na busca. O dono os vê em <code>GET /api/minha-loja/produtos</code>.</p>
+
+<h2>Reservas</h2>
+<codigo arquivo="main.ts" de="function status_reserva" ate="}" titulo="Status que o app vê"></codigo>
+<p>A classe tem três status, mas o app mostra quatro: a reserva pendente se divide em "esperando o vendedor" e "aceita, falta pagar".</p>
+<codigo arquivo="main.ts" de="function achar_reserva" ate="}" titulo="Privacidade"></codigo>
+<p>Uma reserva só é encontrada se quem pede é o <strong>cliente ou o vendedor</strong> dela. Para qualquer outra pessoa, a resposta é 404, como se a reserva nem existisse.</p>
+
+<codigo arquivo="main.ts" de="app.post(&quot;/api/reservas&quot;, exigir_login" ate="})" titulo="POST /api/reservas: reservar"></codigo>
+<ol class="passos">
+  <li>Lê <code>produtoId</code>, <code>quantidade</code>, <code>horario</code> (quando vai buscar) e <code>observacao</code>. <code>Date.parse</code> transforma o texto da data em milissegundos.</li>
+  <li>Confere: produto existe (404), não é do próprio cliente (400), não está pausado (409) e tem estoque (409).</li>
+  <li>Chama <code>eu.reserva(prod, quantidade)</code>, o método da classe que você viu no capítulo 2.</li>
+  <li>Guarda o horário e a observação na transação, salva e responde 201 com a reserva.</li>
+</ol>
+
+<codigo arquivo="main.ts" de="app.post(&quot;/api/reservas/:id/confirmar&quot;" ate="})" titulo="Aceitar (só o vendedor)"></codigo>
+<codigo arquivo="main.ts" de="app.post(&quot;/api/reservas/:id/concluir&quot;" ate="})" titulo="Marcar como paga (só o vendedor)"></codigo>
+<codigo arquivo="main.ts" de="app.post(&quot;/api/reservas/:id/cancelar&quot;" ate="})" titulo="Cancelar (cliente ou vendedor)"></codigo>
+<div class="caixa autoria"><span class="rotulo">Decisões do grupo</span><ul><li>O <strong>vendedor</strong> marca como paga: não é responsabilidade do cliente.</li><li>O <strong>cliente</strong> pode cancelar a qualquer momento antes do pagamento, mesmo depois de aceita, porque um aluno pode ter um imprevisto e sair da faculdade.</li><li>O vendedor também pode cancelar "à força".</li></ul></div>
+
+<h2>Painel do vendedor</h2>
+<codigo arquivo="main.ts" de="app.get(&quot;/api/minha-loja/resumo&quot;" ate="})" titulo="GET /api/minha-loja/resumo"></codigo>
+<p>Conta os produtos (ativos, pausados, esgotados, disponíveis agora) e percorre o histórico de vendas. Como o histórico da Ellen guarda <strong>quando</strong> a venda foi concluída e <strong>por quanto</strong>, dá para calcular as unidades vendidas e o faturamento de hoje. <code>toDateString()</code> transforma a data em algo como <code>"Sat Dec 05 2026"</code>, sem a hora, o que permite comparar só o dia.</p>
+
+<h2>Chat</h2>
+<codigo arquivo="main.ts" de="app.post(&quot;/api/conversas&quot;, exigir_login" ate="})" titulo="POST /api/conversas: abrir conversa"></codigo>
+<codigo arquivo="main.ts" de="app.post(&quot;/api/conversas/:id/mensagens&quot;" ate="})" titulo="POST …/:id/mensagens: enviar"></codigo>
+<p>As rotas do chat usam as classes da Ellen. As regras (não conversar consigo mesmo, mensagem não pode ser vazia nem ter mais de 1000 caracteres) ficam dentro das classes, que lançam erros. A rota só transforma esses erros em respostas 400.</p>
+
+<h2>Quando nada dá certo: os tratadores de erro</h2>
+<codigo arquivo="main.ts" de="//estes dois ficam DEPOIS de todas as rotas" max="20"></codigo>
+<p>O Express testa as rotas na ordem em que foram escritas. Se nenhuma respondeu, chega no primeiro <code>app.use</code>: rota inexistente, 404 em JSON. Se alguma rota quebrou com um erro inesperado, o Express chama a função de <strong>quatro parâmetros</strong>, que responde 500 e mostra o erro no terminal, para a gente achar o problema.</p>
+
+<div class="caixa fixar"><span class="rotulo">Para fixar (capítulo 6)</span>
+<ol start="11">
+  <li>Por que um produto com vendas no histórico não pode ser apagado? O que o vendedor pode fazer no lugar?</li>
+  <li>Uma pessoa de fora pede <code>GET /api/reservas/abc</code> de uma reserva que existe. O que ela recebe, e por quê?</li>
+  <li>Na busca, por que <code>precoMin</code> precisa passar por <code>Number(...)</code>?</li>
+</ol>
+</div>
+
+<!-- ===================================================================== -->
+<h1 id="c7"><span class="cap">Capítulo 7</span>Chat e relatório (Ellen)</h1>
+<div class="caixa autoria"><span class="rotulo">Quem fez</span><p>Tudo deste capítulo é da Ellen: as classes do chat, o repositório, o serviço, o menu do terminal, o relatório e o histórico de transações (status e datas) que ela acrescentou ao <code>classes.ts</code>.</p></div>
+
+<h2>As três classes do chat (chat.ts)</h2>
+<div class="fluxo">
+  <div class="no roxo"><b>chat</b><small>guarda todas as conversas</small></div>
+  <div class="seta">→</div>
+  <div class="no roxo"><b>conversa</b><small>dois usuários, um produto opcional, as mensagens</small></div>
+  <div class="seta">→</div>
+  <div class="no roxo"><b>mensagem</b><small>autor, texto, quando, lida</small></div>
+</div>
+<codigo arquivo="chat.ts" de="export class mensagem" ate="}"></codigo>
+<div class="caixa conceito"><span class="rotulo">Conceito do zero: encapsulamento (private, readonly, get)</span>
+<p>A Ellen protegeu os dados da mensagem:</p>
+<ul>
+  <li><code>readonly</code>: o atributo não pode ser alterado depois de criado. Um texto enviado não muda.</li>
+  <li><code>private _lida</code>: ninguém de fora mexe diretamente.</li>
+  <li><code>get lida()</code>: permite ler <code>m.lida</code> como se fosse um atributo.</li>
+  <li><code>marcar_como_lida()</code>: o único jeito de mudar o valor.</li>
+</ul>
+<p>Isso é <strong>encapsulamento</strong>: a classe controla como os próprios dados mudam.</p>
+</div>
+
+<codigo arquivo="chat.ts" de="    enviar(autor: usuario, texto: string): mensagem {" ate="}" titulo="conversa.enviar: as regras ficam na classe"></codigo>
+<codigo arquivo="chat.ts" de="abrir_conversa(u1: usuario" ate="}" titulo="chat.abrir_conversa: reaproveita a conversa"></codigo>
+<p>Se já existe uma conversa entre as duas pessoas sobre o mesmo produto, ela é reaproveitada, em vez de criar outra. A primeira linha (conferir "consigo mesmo") foi um ajuste feito na integração: sem ela, a vendedora que abrisse conversa sobre o próprio produto recebia, por engano, a conversa dela com outra pessoa.</p>
+
+<h2>Gravando o chat (chatRepositorio.ts)</h2>
+<codigo arquivo="chatRepositorio.ts" de="private criar_tabelas(): void {" ate="}"></codigo>
+<p>O repositório do chat segue o mesmo jeito dos outros (apaga e regrava). A Ellen deixou as tabelas do chat <strong>sem chave estrangeira</strong> para usuários e produtos, de propósito: um produto vendido pode sumir enquanto a conversa sobre ele continua existindo. No <code>carregar</code>, se o produto não existe mais, a conversa fica sem produto.</p>
+
+<h2>O serviço e o menu (chatService.ts e menuChat.ts)</h2>
+<p>O <code>chatService</code> fica entre o menu do terminal e as classes, e sempre devolve um <code>ResultadoOperacao</code> (<code>{ sucesso, mensagem, dados }</code>), o mesmo formato da Helo. Ele tem um mercado <strong>próprio</strong> e relê o banco antes de cada ação, para que dois terminais abertos vejam as mensagens um do outro. Rode com <code>deno task chat</code>.</p>
+<div class="caixa atencao"><span class="rotulo">Por que a API não usa o chatService?</span><p>O serviço da Ellen mantém uma cópia própria do mercado, o que funciona bem para o menu do terminal. Na API, isso daria duas cópias dos mesmos dados brigando entre si. Por isso a API usa as <strong>classes</strong> (<code>chat</code>, <code>conversa</code>) e o <strong>repositório</strong> dela diretamente, com o mesmo mercado do resto da API.</p></div>
+
+<h2>O relatório de clientes (relatorio.ts)</h2>
+<p>O relatório responde perguntas do vendedor: quem mais compra, quem é fiel, a taxa de cancelamento, quais produtos são vendidos juntos. Tudo vem do <code>historico_transacoes</code>.</p>
+<codigo arquivo="relatorio.ts" de="private resumoClientes()" ate="}" titulo="Agrupar as compras por cliente"></codigo>
+<p>Para cada venda concluída, procura o cliente na lista de resumo. Se ainda não existe, cria um. Depois soma o valor (<code>preco_unitario × quantidade</code>) e guarda a data da compra mais recente.</p>
+<codigo arquivo="relatorio.ts" de="scoreCliente(idCliente: string): number {" ate="}" titulo="Score de 0 a 100"></codigo>
+<p>O score soma três notas: <strong>frequência</strong> (10 pontos por pedido, no máximo 50), <strong>valor</strong> (1 ponto a cada R$ 20, no máximo 30) e <strong>recência</strong> (20 pontos se comprou nos últimos 30 dias, 10 se nos últimos 60). <code>Math.min</code> garante que nenhuma parte passe do limite.</p>
+<p>Para testar sem dados reais: <code>deno task relatorio:exemplo</code>. Com os dados do banco, entrando com a conta de um vendedor: <code>deno task relatorio</code>.</p>
+
+<!-- ===================================================================== -->
+<h1 id="c8"><span class="cap">Capítulo 8</span>Serviço e menu do vendedor (Helo)</h1>
+<div class="caixa autoria"><span class="rotulo">Quem fez</span><p>O <code>vendedorservice.ts</code> e o menu de terminal (que hoje está em <code>menuVendedor.ts</code>) são da Helo, assim como os campos <code>pausado</code> e <code>ponto_venda</code> dos produtos.</p></div>
+
+<h2>O padrão "serviço"</h2>
+<p>Um <strong>serviço</strong> junta as regras de um assunto, aqui as do vendedor, num lugar só, separado da tela (o menu) e do banco. Cada método recebe o vendedor e o que ele quer fazer, confere as regras e devolve um resultado padronizado:</p>
+<codigo arquivo="vendedorservice.ts" de="export interface ResultadoOperacao" ate="}"></codigo>
+<p>Com esse formato, quem chama nunca precisa de <code>try/catch</code>: basta olhar <code>resultado.sucesso</code> e mostrar <code>resultado.mensagem</code>.</p>
+
+<codigo arquivo="vendedorservice.ts" de="export class VendedorService" max="14" titulo="O construtor e o gancho"></codigo>
+<div class="caixa conceito"><span class="rotulo">Conceito do zero: gancho (callback)</span><p>O segundo parâmetro, <code>aoAlterarEstado</code>, é uma <strong>função</strong> que o serviço chama depois de cada alteração. O serviço não sabe salvar no banco, e nem precisa saber: quem cria o serviço decide o que acontece. Na API, passamos a função <code>salvar</code>. No menu, uma função que chama <code>salvar_mercado_sqlite</code>. Esse "plugar uma função" é chamado de <strong>gancho</strong> ou <strong>callback</strong>.</p></div>
+
+<codigo arquivo="vendedorservice.ts" de="  alternarPausa(" ate="}" titulo="Pausar / reativar um anúncio"></codigo>
+<p>Esta é a regra que a API reaproveita nas rotas <code>…/pausar</code> e <code>…/reativar</code>. Se o anúncio está pausado e o estoque está zerado, ele não volta: não faz sentido anunciar algo que acabou.</p>
+
+<h2>O menu do terminal (menuVendedor.ts)</h2>
+<codigo arquivo="menuVendedor.ts" de="// Carrega o mercado do banco e salva de volta" max="10"></codigo>
+<p>O menu usa o <strong>mesmo banco da API</strong>. Uma reserva feita pelo app aparece no menu, e um anúncio pausado no menu some do app. Rode com <code>deno task vendedor</code> e entre com uma conta já cadastrada.</p>
+<div class="caixa atencao"><span class="rotulo">Use o menu com a API desligada</span><p>A API lê o banco só quando liga e, a cada alteração, regrava as tabelas inteiras com o que tem na memória. Se o menu mudar algo enquanto a API está ligada, a próxima gravação da API desfaz a mudança. O mesmo vale para os menus da Ellen.</p></div>
+<div class="caixa atencao"><span class="rotulo">O que precisou ser ajustado na integração</span><ul><li>O menu era o <code>main.ts</code> da branch da Helo, e ocupava o lugar da API. Ele foi movido para <code>menuVendedor.ts</code>.</li><li>Importava <code>./vendedorService.ts</code> com S maiúsculo, mas o arquivo é <code>vendedorservice.ts</code>. No Linux, letras maiúsculas e minúsculas são diferentes nos nomes de arquivo, e o menu nem abria.</li><li>Criava o vendedor com o construtor antigo (antes do login) e não salvava nada. Agora pede e-mail e senha e grava no <code>unifood.db</code>.</li></ul></div>
+
+<div class="caixa fixar"><span class="rotulo">Para fixar (capítulos 7 e 8)</span>
+<ol start="14">
+  <li>O que é encapsulamento? Dê um exemplo na classe <code>mensagem</code>.</li>
+  <li>Por que o <code>VendedorService</code> recebe uma função no construtor em vez de salvar no banco ele mesmo?</li>
+  <li>Por que a API usa as classes do chat da Ellen, mas não o <code>chatService</code>?</li>
+</ol>
+</div>
+
+<!-- ===================================================================== -->
+<h1 id="c9"><span class="cap">Capítulo 9</span>Tabela de todas as rotas</h1>
+<p>Referência rápida. "Login?" indica se a rota usa o <code>exigir_login</code>.</p>
+<table>
+  <thead><tr><th>Método e caminho</th><th>Login?</th><th>O que faz</th></tr></thead>
+  <tbody>
+    <tr><td><code>GET /api/saude</code></td><td>não</td><td>Teste: responde <code>{ ok: true }</code>.</td></tr>
+    <tr><td><code>POST /api/auth/cadastro</code></td><td>não</td><td>Cria conta (nome, e-mail @unifesp.br, senha, curso, campus).</td></tr>
+    <tr><td><code>POST /api/auth/entrar</code></td><td>não</td><td>Login: confere a senha e manda o cookie de sessão.</td></tr>
+    <tr><td><code>POST /api/auth/sair</code></td><td>não</td><td>Logout: apaga a sessão e o cookie.</td></tr>
+    <tr><td><code>GET /api/eu</code></td><td>sim</td><td>Dados de quem está logado.</td></tr>
+    <tr><td><code>PATCH /api/eu</code></td><td>sim</td><td>Edita nome, telefone, curso, campus e foto.</td></tr>
+    <tr><td><code>GET /api/feed</code></td><td>não</td><td>Produtos disponíveis agora.</td></tr>
+    <tr><td><code>GET /api/produtos</code></td><td>não</td><td>Busca com filtros.</td></tr>
+    <tr><td><code>GET /api/produtos/:id</code></td><td>não</td><td>Detalhe de um produto.</td></tr>
+    <tr><td><code>GET /api/vendedores/:id</code></td><td>não</td><td>Perfil público de um vendedor.</td></tr>
+    <tr><td><code>GET /api/vendedores/:id/produtos</code></td><td>não</td><td>Produtos (não pausados) de um vendedor.</td></tr>
+    <tr><td><code>GET /api/minha-loja/produtos</code></td><td>sim</td><td>Meus produtos, inclusive pausados e esgotados.</td></tr>
+    <tr><td><code>POST /api/minha-loja/produtos</code></td><td>sim</td><td>Cria produto (com foto, legenda, horário e local).</td></tr>
+    <tr><td><code>PUT /api/minha-loja/produtos/:id</code></td><td>sim</td><td>Edita produto (só o dono).</td></tr>
+    <tr><td><code>DELETE /api/minha-loja/produtos/:id</code></td><td>sim</td><td>Remove (só se nunca teve reserva).</td></tr>
+    <tr><td><code>POST /api/minha-loja/produtos/:id/estoque</code></td><td>sim</td><td>Soma ou tira do estoque: <code>{ delta }</code>.</td></tr>
+    <tr><td><code>POST /api/minha-loja/produtos/:id/pausar</code></td><td>sim</td><td>Pausa o anúncio (serviço da Helo).</td></tr>
+    <tr><td><code>POST /api/minha-loja/produtos/:id/reativar</code></td><td>sim</td><td>Reativa (não reativa sem estoque).</td></tr>
+    <tr><td><code>GET /api/minha-loja/resumo</code></td><td>sim</td><td>Painel: produtos, reservas, vendas e faturamento de hoje.</td></tr>
+    <tr><td><code>GET /api/minha-loja/reservas</code></td><td>sim</td><td>Reservas que recebi (com histórico).</td></tr>
+    <tr><td><code>POST /api/reservas</code></td><td>sim</td><td>Reserva um produto.</td></tr>
+    <tr><td><code>GET /api/reservas</code></td><td>sim</td><td>Minhas reservas como cliente (com histórico).</td></tr>
+    <tr><td><code>GET /api/reservas/:id</code></td><td>sim</td><td>Detalhe (só cliente ou vendedor da reserva).</td></tr>
+    <tr><td><code>POST /api/reservas/:id/confirmar</code></td><td>sim</td><td>Vendedor aceita.</td></tr>
+    <tr><td><code>POST /api/reservas/:id/concluir</code></td><td>sim</td><td>Vendedor marca como paga.</td></tr>
+    <tr><td><code>POST /api/reservas/:id/cancelar</code></td><td>sim</td><td>Cliente ou vendedor cancela (o estoque volta).</td></tr>
+    <tr><td><code>GET /api/conversas</code></td><td>sim</td><td>Minhas conversas.</td></tr>
+    <tr><td><code>GET /api/conversas/nao-lidas</code></td><td>sim</td><td>Total de mensagens não lidas.</td></tr>
+    <tr><td><code>POST /api/conversas</code></td><td>sim</td><td>Abre conversa: <code>{ produtoId }</code> ou <code>{ outroId }</code>.</td></tr>
+    <tr><td><code>GET /api/conversas/:id</code></td><td>sim</td><td>Mensagens da conversa (e marca como lidas).</td></tr>
+    <tr><td><code>POST /api/conversas/:id/mensagens</code></td><td>sim</td><td>Envia mensagem: <code>{ texto }</code>.</td></tr>
+    <tr><td><code>POST /api/conversas/:id/lidas</code></td><td>sim</td><td>Marca como lidas.</td></tr>
+  </tbody>
+</table>
+<p class="pequeno">Também: qualquer caminho que não existe responde 404 em JSON, e <code>/uploads/…</code> serve as fotos.</p>
+
+<!-- ===================================================================== -->
+<h1 id="respostas"><span class="cap">Fim</span>Respostas do "Para fixar"</h1>
+<ol class="respostas">
+  <li><code>produto</code> é uma classe <strong>abstrata</strong> (um molde incompleto). Só as filhas concretas, <code>comida</code> e <code>geral</code>, podem virar objetos.</li>
+  <li>Ao reservar, a quantidade <strong>sai</strong> do estoque (fica separada para o cliente). Ao cancelar, ou quando a reserva expira, ela <strong>volta</strong>.</li>
+  <li>Para o histórico e o relatório não mudarem se o vendedor alterar o preço depois. O valor da venda é o da época.</li>
+  <li>Porque <code>&lt;</code> entre objetos compara o texto <code>"[object Object]"</code> com ele mesmo. Convertemos para minutos com <code>em_minutos()</code> e comparamos números.</li>
+  <li>No banco, o produto guarda só o <strong>id</strong> (texto) do vendedor. Na memória, guarda o <strong>objeto</strong> <code>usuario</code> inteiro, ligado pelo <code>carregar_mercado</code>.</li>
+  <li>O <code>catch</code> roda <code>ROLLBACK</code>: nada do que foi feito no meio fica gravado, e o banco continua como estava.</li>
+  <li>Para não tentar criar uma coluna que já existe (daria erro) e para não apagar os dados de um banco antigo.</li>
+  <li>Por segurança (iria junto a senha protegida do vendedor) e porque os objetos apontam uns para os outros em círculo, e o JSON entraria em loop.</li>
+  <li>O próprio navegador, automaticamente, em todo pedido para o mesmo endereço.</li>
+  <li>401: o servidor não sabe quem você é (faça login). 403: sabe, mas aquilo não é seu.</li>
+  <li>Porque as reservas apontam para ele, e o banco não aceita uma chave estrangeira apontando para o nada. O vendedor pode zerar o estoque ou pausar o anúncio.</li>
+  <li>404, como se não existisse. Assim, quem é de fora nem descobre que aquele id existe.</li>
+  <li>Porque tudo o que vem na URL (<code>req.query</code>) chega como texto, e <code>"10" &gt; "9"</code> compara letras, não números.</li>
+  <li>É a classe controlar como os próprios dados mudam. Em <code>mensagem</code>, <code>_lida</code> é privado e só muda por <code>marcar_como_lida()</code>, e o texto é <code>readonly</code>.</li>
+  <li>Para o serviço não depender do banco: quem o cria decide o que fazer depois de cada alteração (salvar no SQLite, num arquivo JSON, ou nada, num teste).</li>
+  <li>O <code>chatService</code> tem uma cópia própria do mercado, pensada para o menu. Na API, isso daria duas cópias brigando. Usando as classes e o repositório, existe um mercado só.</li>
+</ol>
+
+</body>
+</html>
