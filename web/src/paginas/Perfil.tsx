@@ -22,6 +22,7 @@ import { AreaTexto, Campo } from "../componentes/ui/Campos";
 import { Sheet } from "../componentes/ui/Sheet";
 import { useAtivarVendedor, useResumoLoja, useSair, useSessao } from "../hooks/dados";
 import { resetarMock } from "../mock/servicosMock";
+import { usandoMock } from "../servicos";
 import { cx, primeiroNome } from "../utils/formato";
 
 export default function Perfil() {
@@ -81,6 +82,7 @@ export default function Perfil() {
         <ItemMenu para="/conversas" Icone={MessageCircle} texto="Conversas" />
         <h2 className="mt-6 mb-1 text-sm font-bold tracking-wide text-secundario uppercase">Ajuda</h2>
         <ItemMenu onClick={() => setRegras(true)} Icone={ScrollText} texto="Regras da comunidade" />
+        {usandoMock && (
         <ItemMenu
           onClick={() => {
             resetarMock();
@@ -92,6 +94,7 @@ export default function Perfil() {
           texto="Restaurar dados de demonstração"
           detalhe="Apaga o que foi feito neste navegador"
         />
+        )}
         <ItemMenu
           onClick={() => sair.mutate(undefined, { onSuccess: () => navigate("/entrar", { replace: true }) })}
           Icone={LogOut}

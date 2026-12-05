@@ -11,7 +11,7 @@ import { Campo } from "../../componentes/ui/Campos";
 import { ErroDominio, mensagemDeErro } from "../../dominio/erros";
 import { chaves } from "../../hooks/dados";
 import { CONTAS_DEMO } from "../../mock/seed";
-import { api } from "../../servicos";
+import { api, usandoMock } from "../../servicos";
 import { LayoutAuth } from "./LayoutAuth";
 
 const esquema = z.object({
@@ -81,6 +81,7 @@ export default function Entrar() {
         </Link>
       </p>
 
+      {usandoMock && (
       <div className="mt-10 rounded-card border border-dashed border-borda-forte p-4">
         <p className="flex items-center gap-2 text-sm font-bold text-titulo">
           <Sparkles className="size-4 text-primaria" /> Contas de demonstração
@@ -95,6 +96,7 @@ export default function Entrar() {
           </Botao>
         </div>
       </div>
+      )}
     </LayoutAuth>
   );
 }

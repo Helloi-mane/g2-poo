@@ -4,6 +4,15 @@ import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig({
+  // Com VITE_USAR_MOCK=false o app chama /api e /uploads no próprio endereço do Vite,
+  // e o Vite repassa para a API (main.ts) na porta 3000. Assim o cookie de sessão
+  // funciona e o celular na mesma rede só precisa acessar o Vite.
+  server: {
+    proxy: {
+      "/api": "http://localhost:3000",
+      "/uploads": "http://localhost:3000",
+    },
+  },
   plugins: [
     react(),
     tailwindcss(),
