@@ -61,6 +61,7 @@ function produto_json(prod: produto) {
         horaInicio: hora_texto(prod.horario_inicio),
         horaFim: hora_texto(prod.horario_final),
         tipo: prod instanceof comida ? prod.tipo : null, // só comida tem tipo; null = produto geral
+        disponivelAgora: prod.esta_disponivel(horario_agora()), //tem estoque e está dentro do horário agora
         vendedor: { id: prod.vendedor.id_user, nome: prod.vendedor.nome },
     };
 }
@@ -226,6 +227,43 @@ function achar_reserva(eu: usuario, id: string): transacao | undefined {
         if(t.id_transaction === id)
             return t;
     }
+
+    return undefined;
+}
+
+//o horário de agora como objeto horario (pra comparar com o horário dos produtos)
+function horario_agora(): horario {
+    const d = new Date();
+    return new horario(d.getHours(), d.getMinutes());
+}
+
+//acha um usuário do mercado pelo id (ou undefined se não existir)
+function achar_usuario(id: string): usuario | undefined {
+
+    for(const user of mercado.usuarios) {
+
+        if(user.id_user === id)
+            return user;
+    }
+
+    return undefined;
+}
+
+//o que os OUTROS podem ver de um vendedor (sem email e sem telefone)
+function vendedor_json(u: usuario) {
+    return {
+        id: u.id_user,
+        nome: u.nome,
+        numeroDeVendas: u.numero_de_vendas,
+    };
+}
+
+//lê um filtro da URL (ex.: /api/produtos?texto=bolo -> "bolo")
+//se não veio, veio vazio ou veio repetido (?texto=a&texto=b vira lista), devolve undefined
+function ler_query(valor: unknown): string | undefined {
+
+    if(typeof valor === "string" && valor.trim() !== "")
+        return valor.trim();
 
     return undefined;
 }
@@ -664,6 +702,226 @@ app.post("/api/reservas/:id/cancelar", exigir_login, (req, res) => {
     salvar();
 
     res.json(reserva_json(t, "CANCELADA"));
+})
+
+//rota pra ver uma reserva específica (tela de detalhe da reserva)
+//só quem participa (cliente ou vendedor) consegue ver
+
+app.get("/api/reservas/:id", exigir_login, (req, res) => {
+
+    const eu: usuario = res.locals.usuario;
+    const t = achar_reserva(eu, String(req.params.id)); //o achar_reserva só procura nas reservas em que eu participo
+
+    if(!t)
+        return res.status(404).json({ erro: { codigo: "NAO_ENCONTRADO", mensagem: "Reserva não encontrada." } });
+
+    res.json(reserva_json(t));
+})
+
+//rota da página pública de um vendedor
+
+app.get("/api/vendedores/:id", (req, res) => {
+
+    const vendedor = achar_usuario(String(req.params.id));
+
+    if(!vendedor)
+        return res.status(404).json({ erro: { codigo: "NAO_ENCONTRADO", mensagem: "Vendedor não encontrado." } });
+
+    res.json(vendedor_json(vendedor));
+})
+
+//rota dos produtos de um vendedor (pra página pública dele)
+//vem tudo, cada um com disponivelAgora pra tela mostrar o que dá pra comprar agora
+
+app.get("/api/vendedores/:id/produtos", (req, res) => {
+
+    const vendedor = achar_usuario(String(req.params.id));
+
+    if(!vendedor)
+        return res.status(404).json({ erro: { codigo: "NAO_ENCONTRADO", mensagem: "Vendedor não encontrado." } });
+
+    const produtos_do_vendedor = [];
+
+    for(const prod of mercado.produtos) {
+
+        if(prod.vendedor === vendedor)
+            produtos_do_vendedor.push(produto_json(prod));
+    }
+
+    res.json(produtos_do_vendedor);
+})
+
+//rota pra editar o próprio perfil
+//PATCH (e não PUT) porque só muda o que veio: dá pra mandar só o nome, só o telefone ou os dois
+
+app.patch("/api/eu", exigir_login, (req, res) => {
+
+    const eu: usuario = res.locals.usuario;
+
+    const {
+        nome,
+        telefone
+    } = req.body ?? {};
+
+    //undefined = não veio, então não mexe nesse campo
+    if(nome !== undefined && (typeof nome !== "string" || nome.trim() === ""))
+        return res.status(400).json({ erro: { codigo: "DADOS_INVALIDOS", mensagem: "O nome não pode ficar vazio." } });
+
+    if(telefone !== undefined && typeof telefone !== "string")
+        return res.status(400).json({ erro: { codigo: "DADOS_INVALIDOS", mensagem: "O telefone precisa ser um texto." } });
+
+    if(nome !== undefined)
+        eu.nome = nome.trim();
+
+    if(telefone !== undefined)
+        eu.numero_telefone = telefone.trim();
+
+    salvar();
+
+    res.json(usuario_json(eu));
+})
+
+//rota do painel do vendedor: números da própria loja
+
+app.get("/api/minha-loja/resumo", exigir_login, (req, res) => {
+
+    const eu: usuario = res.locals.usuario;
+    const agora = horario_agora();
+
+    let total_produtos = 0;
+    let produtos_ativos = 0; //com estoque
+    let produtos_esgotados = 0; //estoque 0
+    let disponiveis_agora = 0; //com estoque e dentro do horário
+
+    for(const prod of mercado.produtos) {
+
+        if(prod.vendedor !== eu)
+            continue; //continue: pula pro próximo produto do for
+
+        total_produtos++;
+
+        if(prod.quantidade > 0)
+            produtos_ativos++;
+        else
+            produtos_esgotados++;
+
+        if(prod.esta_disponivel(agora))
+            disponiveis_agora++;
+    }
+
+    let reservas_pendentes = 0;
+    let reservas_confirmadas = 0;
+
+    for(const t of eu.transacoes_vendedor) {
+
+        if(status_reserva(t) === "PENDENTE")
+            reservas_pendentes++;
+        else if(status_reserva(t) === "CONFIRMADA")
+            reservas_confirmadas++;
+    }
+
+    res.json({
+        totalProdutos: total_produtos,
+        produtosAtivos: produtos_ativos,
+        produtosEsgotados: produtos_esgotados,
+        produtosDisponiveisAgora: disponiveis_agora,
+        reservasPendentes: reservas_pendentes,
+        reservasConfirmadas: reservas_confirmadas,
+        vendasTotais: eu.numero_de_vendas, //vendas do dia e faturamento precisam do histórico de transações (ainda não existe)
+    });
+})
+
+//rota de busca com filtros (todos opcionais), ex.:
+// /api/produtos?texto=brigadeiro&tipo=ALIMENTO&categorias=doce,salgado&precoMin=2&precoMax=10&disponivelAgora=true&ordenarPor=MENOR_PRECO
+//tipo: ALIMENTO (comida) ou ITEM (produto geral), igual no frontend
+//ordenarPor: RELEVANCIA (padrão), MENOR_PRECO, MAIOR_PRECO ou RECENTES
+
+app.get("/api/produtos", (req, res) => {
+
+    //tudo que vem na URL chega como texto em req.query
+    const texto = ler_query(req.query.texto);
+    const tipo = ler_query(req.query.tipo);
+    const categorias = ler_query(req.query.categorias);
+    const preco_min_texto = ler_query(req.query.precoMin);
+    const preco_max_texto = ler_query(req.query.precoMax);
+    const vendedor_id = ler_query(req.query.vendedorId);
+    const so_disponiveis = ler_query(req.query.disponivelAgora) === "true";
+    const ordenar_por = ler_query(req.query.ordenarPor) ?? "RELEVANCIA";
+
+    if(tipo !== undefined && tipo !== "ALIMENTO" && tipo !== "ITEM")
+        return res.status(400).json({ erro: { codigo: "FILTRO_INVALIDO", mensagem: "tipo precisa ser ALIMENTO ou ITEM." } });
+
+    //preço vem como texto ("2.5"): Number converte, e se não for número vira NaN
+    const preco_min = preco_min_texto === undefined ? undefined : Number(preco_min_texto);
+    const preco_max = preco_max_texto === undefined ? undefined : Number(preco_max_texto);
+
+    if((preco_min !== undefined && Number.isNaN(preco_min)) || (preco_max !== undefined && Number.isNaN(preco_max)))
+        return res.status(400).json({ erro: { codigo: "FILTRO_INVALIDO", mensagem: "precoMin e precoMax precisam ser números." } });
+
+    if(ordenar_por !== "RELEVANCIA" && ordenar_por !== "MENOR_PRECO" && ordenar_por !== "MAIOR_PRECO" && ordenar_por !== "RECENTES")
+        return res.status(400).json({ erro: { codigo: "FILTRO_INVALIDO", mensagem: "ordenarPor precisa ser RELEVANCIA, MENOR_PRECO, MAIOR_PRECO ou RECENTES." } });
+
+    //"Doce, salgado" -> ["doce", "salgado"] (em minúsculo pra comparar sem ligar pra maiúscula)
+    const lista_categorias: string[] = [];
+
+    if(categorias) {
+        for(const c of categorias.split(",")) {
+            if(c.trim() !== "")
+                lista_categorias.push(c.trim().toLowerCase());
+        }
+    }
+
+    const busca = texto ? texto.toLowerCase() : undefined;
+    const agora = horario_agora();
+    const encontrados: produto[] = [];
+
+    //cada if testa um filtro: se o produto não passa, o continue pula pro próximo
+    for(const prod of mercado.produtos) {
+
+        //texto: procura no nome e no tipo da comida (assim "doce" acha o brigadeiro)
+        if(busca && !prod.nome.toLowerCase().includes(busca) && !(prod instanceof comida && prod.tipo.toLowerCase().includes(busca)))
+            continue;
+
+        if(tipo === "ALIMENTO" && !(prod instanceof comida))
+            continue;
+
+        if(tipo === "ITEM" && prod instanceof comida)
+            continue;
+
+        //categorias: só comida tem tipo, então produto geral nunca passa nesse filtro
+        if(lista_categorias.length > 0 && !(prod instanceof comida && lista_categorias.includes(prod.tipo.toLowerCase())))
+            continue;
+
+        if(preco_min !== undefined && prod.preco < preco_min)
+            continue;
+
+        if(preco_max !== undefined && prod.preco > preco_max)
+            continue;
+
+        if(vendedor_id && prod.vendedor.id_user !== vendedor_id)
+            continue;
+
+        if(so_disponiveis && !prod.esta_disponivel(agora))
+            continue;
+
+        encontrados.push(prod); //passou em todos os filtros
+    }
+
+    //sort recebe uma função que compara dois produtos: negativo = a vem antes, positivo = b vem antes
+    if(ordenar_por === "MENOR_PRECO")
+        encontrados.sort((a, b) => a.preco - b.preco);
+    else if(ordenar_por === "MAIOR_PRECO")
+        encontrados.sort((a, b) => b.preco - a.preco);
+    else if(ordenar_por === "RECENTES")
+        encontrados.reverse(); //os produtos ficam no mercado na ordem em que foram criados, então ao contrário = mais novos primeiro
+
+    const resultado = [];
+
+    for(const prod of encontrados) {
+        resultado.push(produto_json(prod));
+    }
+
+    res.json(resultado);
 })
 
 app.listen(3000, () => console.log("api está rodando em localhost:3000")); //vai escutar na porta 3000
