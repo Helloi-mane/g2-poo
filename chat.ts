@@ -132,6 +132,10 @@ export class chat {
 
     // Reaproveita a conversa se já existir entre os dois (sobre o mesmo produto)
     abrir_conversa(u1: usuario, u2: usuario, produto?: produto): conversa {
+        //confere antes de procurar: se u1 e u2 são a mesma pessoa, o find abaixo acharia uma conversa dela com outra pessoa
+        if (u1.id_user === u2.id_user) {
+            throw new Error("Não é possível abrir uma conversa consigo mesmo.");
+        }
         const existente = this.conversas.find(c =>
             c.participa(u1) && c.participa(u2) &&
             c.produto?.id_produto === produto?.id_produto
