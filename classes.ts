@@ -62,7 +62,16 @@ interface transacaodata{
     confirmacao_comprador:boolean;
     confirmacao_vendedor:boolean;
     expira_em:number;
+    //campos do histórico (relatório). São opcionais porque bancos/arquivos antigos não têm
+    status?:status_transacao;
+    id_pedido?:string;
+    data_criacao?:number;
+    data_finalizacao?:number;
+    preco_unitario?:number;
 }
+
+//pendente: reserva em aberto | concluida: os dois confirmaram | cancelada: cancelou ou expirou
+type status_transacao = "pendente" | "concluida" | "cancelada";
 
 interface MercadoData{
     usuarios:usuariodata[];
@@ -76,6 +85,18 @@ interface mercado{
 }
 
 //Repositórios
+
+//todas as transações que precisam ir pro banco: as pendentes e as que já terminaram (histórico do vendedor)
+//o Map tira as repetidas, porque uma reserva pendente está nas duas listas
+function todas_transacoes(m:mercado):transacao[]{
+    const todas = new Map<string, transacao>();
+    for(const u of m.usuarios){
+        for(const t of u.historico_transacoes) todas.set(t.id_transaction, t);
+        for(const t of u.transacoes_vendedor) todas.set(t.id_transaction, t);
+    }
+    return [...todas.values()];
+}
+
 class jsonUsuarioRepositorio{
     constructor(private readonly arquivo:string){}
     existe(): boolean{
@@ -154,9 +175,7 @@ class jsonTransacaoRepositorio{
     }
 
     salvar(m : mercado){
-        const transacoes = m.usuarios.flatMap(u =>u.transacoes_vendedor)//transacoes tão dentro dos usuarios
-        //flatMap junta todas os elementos de todas as listas em uma única lista
-        //Com isso, ele junta todas as transações em uma única lista
+        const transacoes = todas_transacoes(m);//pendentes + histórico
         
         const dados:transacaodata[] = transacoes.map( x => ({
             id_transaction : x.id_transaction,
@@ -166,7 +185,12 @@ class jsonTransacaoRepositorio{
             id_produto : x.produto.id_produto,
             confirmacao_comprador : x.confirmacao_comprador,
             confirmacao_vendedor : x.confirmacao_vendedor,
-            expira_em : x.expira_em
+            expira_em : x.expira_em,
+            status : x.status,
+            id_pedido : x.id_pedido,
+            data_criacao : x.data_criacao,
+            data_finalizacao : x.data_finalizacao,
+            preco_unitario : x.preco_unitario
         }));
         
         writeFileSync(this.arquivo,JSON.stringify(dados,null,2),"utf-8")
@@ -193,6 +217,18 @@ class sqliteBanco{
         )
         this.db.exec('CREATE TABLE IF NOT EXISTS produtos(id_produto TEXT PRIMARY KEY, nome TEXT NOT NULL, preco REAL NOT NULL, vendedor TEXT NOT NULL, quantidade INTEGER NOT NULL, inicio_horas INTEGER NOT NULL, inicio_minutos INTEGER NOT NULL, final_horas INTEGER NOT NULL, final_minutos INTEGER NOT NULL, tipo_produto TEXT NOT NULL, tipo TEXT, FOREIGN KEY(vendedor) REFERENCES usuarios(id_user))');
         this.db.exec('CREATE TABLE IF NOT EXISTS transacoes(id_transaction TEXT PRIMARY KEY, id_vendedor TEXT NOT NULL, id_comprador TEXT NOT NULL, quantidade INTEGER NOT NULL, id_produto TEXT NOT NULL, confirmacao_comprador INTEGER NOT NULL, confirmacao_vendedor INTEGER NOT NULL, expira_em INTEGER NOT NULL, FOREIGN KEY (id_vendedor) REFERENCES usuarios(id_user), FOREIGN KEY (id_comprador) REFERENCES usuarios(id_user), FOREIGN KEY (id_produto) REFERENCES produtos(id_produto))');
+        this.atualizar_tabela_transacoes();
+    }
+
+    //colunas do histórico (relatório). Se o unifood.db já existia sem elas, o ALTER TABLE adiciona sem apagar nada
+    private atualizar_tabela_transacoes():void{
+        const colunas = this.db.prepare("PRAGMA table_info(transacoes)").all() as unknown as Array<{name:string}>;
+        const existe = (nome:string) => colunas.some(c => c.name === nome);
+        if(!existe("status")) this.db.exec("ALTER TABLE transacoes ADD COLUMN status TEXT NOT NULL DEFAULT 'pendente'");
+        if(!existe("id_pedido")) this.db.exec("ALTER TABLE transacoes ADD COLUMN id_pedido TEXT");
+        if(!existe("data_criacao")) this.db.exec("ALTER TABLE transacoes ADD COLUMN data_criacao INTEGER");
+        if(!existe("data_finalizacao")) this.db.exec("ALTER TABLE transacoes ADD COLUMN data_finalizacao INTEGER");
+        if(!existe("preco_unitario")) this.db.exec("ALTER TABLE transacoes ADD COLUMN preco_unitario REAL");
     }
 }
 
@@ -229,7 +265,7 @@ class sqliteUsuarioRepositorio{
             numero_de_compras:number;
             numero_de_vendas:number;
         }>;
-        const transacoes = this.banco.db.prepare('SELECT id_transaction, id_vendedor, id_comprador FROM transacoes').all() as unknown as Array<{
+        const transacoes = this.banco.db.prepare("SELECT id_transaction, id_vendedor, id_comprador FROM transacoes WHERE status = 'pendente'").all() as unknown as Array<{
             id_transaction:string;
             id_vendedor:string;
             id_comprador:string;
@@ -298,9 +334,8 @@ class sqliteTransacaoRepositorio{
     constructor(private readonly banco:sqliteBanco){};
     salvar(m:mercado){
         this.banco.db.exec("DELETE FROM transacoes");
-        const transacoes = m.usuarios.flatMap(u=>u.transacoes_vendedor);//usando todos os usuarios, olhamos para todas as transacoes de vendedores.
-        //isso lista todas as transacoes existentes
-        const inserir = this.banco.db.prepare("INSERT INTO transacoes(id_transaction, id_vendedor, id_comprador, quantidade, id_produto, confirmacao_comprador, confirmacao_vendedor, expira_em) VALUES(:id_transaction,:id_vendedor,:id_comprador,:quantidade,:id_produto,:confirmacao_comprador,:confirmacao_vendedor,:expira_em)");
+        const transacoes = todas_transacoes(m);//pendentes + histórico (concluídas e canceladas)
+        const inserir = this.banco.db.prepare("INSERT INTO transacoes(id_transaction, id_vendedor, id_comprador, quantidade, id_produto, confirmacao_comprador, confirmacao_vendedor, expira_em, status, id_pedido, data_criacao, data_finalizacao, preco_unitario) VALUES(:id_transaction,:id_vendedor,:id_comprador,:quantidade,:id_produto,:confirmacao_comprador,:confirmacao_vendedor,:expira_em,:status,:id_pedido,:data_criacao,:data_finalizacao,:preco_unitario)");
         for(const u of transacoes){
             inserir.run({
                 id_transaction:u.id_transaction,
@@ -311,7 +346,12 @@ class sqliteTransacaoRepositorio{
                 confirmacao_comprador:u.confirmacao_comprador ? 1:0,//como em sql n existe booleano vamos converter pára números
                 //? se verdadeiro : se falso
                 confirmacao_vendedor:u.confirmacao_vendedor?1:0,
-                expira_em:u.expira_em
+                expira_em:u.expira_em,
+                status:u.status,
+                id_pedido:u.id_pedido,
+                data_criacao:u.data_criacao,
+                data_finalizacao:u.data_finalizacao ?? null,//sqlite não aceita undefined
+                preco_unitario:u.preco_unitario
             });
         }
     }
@@ -326,10 +366,20 @@ class sqliteTransacaoRepositorio{
             confirmacao_comprador:number;
             confirmacao_vendedor:number;
             expira_em:number;
+            status:status_transacao;
+            id_pedido:string | null;
+            data_criacao:number | null;
+            data_finalizacao:number | null;
+            preco_unitario:number | null;
         }>;
         return linhas.map(l=>({
             ...l, confirmacao_comprador: l.confirmacao_comprador !==0,//o !==0 faz ele voltar a ser true pu false. Se for igual a 0 ent é false e se for diferente, true
-            confirmacao_vendedor:l.confirmacao_vendedor !==0
+            confirmacao_vendedor:l.confirmacao_vendedor !==0,
+            //linhas antigas têm null nessas colunas: vira undefined e o carregar_mercado completa
+            id_pedido:l.id_pedido ?? undefined,
+            data_criacao:l.data_criacao ?? undefined,
+            data_finalizacao:l.data_finalizacao ?? undefined,
+            preco_unitario:l.preco_unitario ?? undefined
         }));
     }
 }
@@ -437,6 +487,11 @@ class transacao{
     confirmacao_comprador:boolean;
     confirmacao_vendedor:boolean;
     expira_em:number;
+    status:status_transacao;
+    id_pedido:string;//reservas feitas juntas (mesma compra) usam o mesmo id_pedido
+    data_criacao:number;
+    data_finalizacao?:number;//quando foi concluída ou cancelada
+    preco_unitario:number;//preço do produto na hora da reserva (se o vendedor mudar o preço depois, o histórico não muda)
     constructor(
         vendedor:usuario,
         comprador:usuario,
@@ -446,7 +501,8 @@ class transacao{
         id_transaction?:string,//os 4 últimos só são usados se vierem do banco
         expira_em?:number,
         confirmacao_comprador?:boolean,
-        confirmacao_vendedor?:boolean
+        confirmacao_vendedor?:boolean,
+        id_pedido?:string
     )//usar private faz a função onExpirar ser criada
     {
         this.expira_em = expira_em ?? Date.now() + cinco_dias_ms;//se veio do banco, mantém o prazo que já tinha
@@ -466,6 +522,10 @@ class transacao{
         this.quantidade = quantidade;
         this.confirmacao_comprador = confirmacao_comprador ?? false;
         this.confirmacao_vendedor = confirmacao_vendedor ?? false;
+        this.status = "pendente";
+        this.id_pedido = id_pedido ?? crypto.randomUUID();
+        this.data_criacao = Date.now();
+        this.preco_unitario = produto.preco;
     };
     cancelar_timer():void{
         if(this.timer) clearTimeout(this.timer);//cancela o timer
@@ -513,6 +573,7 @@ class usuario{
     numero_de_vendas:number;
     transacoes_cliente: transacao[];
     transacoes_vendedor: transacao[];
+    historico_transacoes: transacao[];//vendas deste usuário (pendentes, concluídas e canceladas). Usado no relatório
     
     constructor(
         nome:string, 
@@ -536,6 +597,7 @@ class usuario{
         this.numero_de_vendas = numero_de_vendas ?? 0;
         this.transacoes_cliente = [];
         this.transacoes_vendedor = [];
+        this.historico_transacoes = [];
     };
 
     static cadastrar(nome: string, email:string, telefone: string, senha: string): usuario {
@@ -552,14 +614,17 @@ class usuario{
         return conferir_senha(senha, this.salt, this.senha_hash);
     }
 
-    criar_transacao(vendedor : usuario , comprador : usuario, quantidade : number, produto:produto) : transacao{
+    criar_transacao(vendedor : usuario , comprador : usuario, quantidade : number, produto:produto, id_pedido?:string) : transacao{
         const nova = new transacao(vendedor, comprador, quantidade, produto,
             (expirada) => {
                 if(this.remover_transacao(expirada)){
                     expirada.produto.quantidade += expirada.quantidade;
+                    expirada.status = "cancelada";
+                    expirada.data_finalizacao = Date.now();
                     console.log("Transação expirada e removida:", expirada.id_transaction);
                 }
-            }
+            },
+            undefined, undefined, undefined, undefined, id_pedido
         );
         return nova;
     }
@@ -592,18 +657,23 @@ class usuario{
     }
 
     cancelar_reserva(t:transacao){
+        if(t.status !== "pendente") return;//já concluída ou cancelada
         this.remover_transacao(t);
         t.cancelar_timer();
         t.produto.quantidade += t.quantidade;
+        t.status = "cancelada";
+        t.data_finalizacao = Date.now();
     }
 
+    //id_pedido: passe o mesmo em todas as reservas da mesma compra (se não passar, cada reserva vira um pedido)
     //devolve a transação criada, ou undefined se não deu pra reservar (assim quem chamou sabe o que aconteceu)
-    reserva(item : produto, quantidade : number) : transacao | undefined{
+    reserva(item : produto, quantidade : number, id_pedido?:string) : transacao | undefined{
         if (item.quantidade - quantidade < 0 || quantidade <= 0) return undefined;
-        const nova = this.criar_transacao(item.vendedor , this, quantidade, item);
+        const nova = this.criar_transacao(item.vendedor , this, quantidade, item, id_pedido);
         item.quantidade -= quantidade;
         this.transacoes_cliente.push(nova);
         item.vendedor.transacoes_vendedor.push(nova);
+        item.vendedor.historico_transacoes.push(nova);
         return nova;
     }
 
@@ -611,6 +681,8 @@ class usuario{
         if(!(t.confirmacao_comprador && t.confirmacao_vendedor)) return;//se algum deles não confirmou algo, retorna
         t.cancelar_timer();
         if(!this.remover_transacao(t)) return;//se essa transação não existia no treco deles, não faz mais nada
+        t.status = "concluida";
+        t.data_finalizacao = Date.now();
         t.comprador.numero_de_compras++;
         t.vendedor.numero_de_vendas++;
     }
@@ -625,6 +697,7 @@ class usuario{
     //finaliza a venda na hora, sem depender de o cliente confirmar nada
     marcar_como_paga(transacao:transacao):boolean{
         if(this.id_user != transacao.vendedor.id_user) return false;//só o vendedor pode
+        if(transacao.status !== "pendente") return false;//já concluída ou cancelada
         transacao.confirmacao_vendedor = true;
         transacao.confirmacao_comprador = true;//pagou = o comprador fez a parte dele
         this.finalizando_compra(transacao);
@@ -643,6 +716,8 @@ class usuario{
 function aoExpirar(t:transacao):void{
     if(t.comprador.remover_transacao(t)){
         t.produto.quantidade += t.quantidade;
+        t.status = "cancelada";
+        t.data_finalizacao = Date.now();
         console.log("Transação expirada e removida:", t.id_transaction);
     }
 }//função que quandpo expira a transacao, volta a quantidade ofertada e apaga a transacao da lista do comprador e do vendedor
@@ -689,6 +764,14 @@ function carregar_mercado(
         novo.expira_em = a.expira_em;
         novo.confirmacao_comprador = a.confirmacao_comprador;
         novo.confirmacao_vendedor = a.confirmacao_vendedor;
+        novo.status = a.status ?? "pendente";
+        novo.id_pedido = a.id_pedido ?? a.id_transaction;//reserva antiga sem pedido: cada uma é um pedido
+        novo.data_criacao = a.data_criacao ?? a.expira_em - cinco_dias_ms;//reserva antiga: calcula pela data de expiração
+        novo.data_finalizacao = a.data_finalizacao;
+        novo.preco_unitario = a.preco_unitario ?? prod.preco;
+
+        vendedor.historico_transacoes.push(novo);
+        if(novo.status !== "pendente") continue;//já terminou: fica só no histórico, sem timer
 
         const restante = Math.max(0,a.expira_em - Date.now());//calcula o tempo que resta até expirar
         setTimeout(() => aoExpirar(novo),restante).unref?.();//unref permite o program terminar mesmo com um timer
