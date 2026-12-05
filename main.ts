@@ -6,10 +6,12 @@ import express, { type Request, type Response, type NextFunction } from "express
 
 import crypto from "node:crypto"; //pra gerar o token aleatório da sessão
 
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"; //pra gravar as fotos na pasta uploads
+
 import { conversa, mensagem } from "./chat.ts"; //chat da Ellen
 import { sqliteChatRepositorio } from "./chatRepositorio.ts";
 
-import { carregar_mercado, comida, usuario, produto, transacao, salvar_mercado_sqlite, sqliteBanco, horario, sqliteUsuarioRepositorio, sqliteProdutosRepositorio, sqliteTransacaoRepositorio } from "./classes.ts" //chamando as classes do outro arquivo
+import { carregar_mercado, comida, geral, usuario, produto, transacao, salvar_mercado_sqlite, sqliteBanco, horario, sqliteUsuarioRepositorio, sqliteProdutosRepositorio, sqliteTransacaoRepositorio } from "./classes.ts" //chamando as classes do outro arquivo
 
 const banco =  new sqliteBanco("unifood.db")
 
@@ -70,10 +72,25 @@ function usuario_json(u: usuario) {
         telefone: u.numero_telefone,
         numeroDeCompras: u.numero_de_compras,
         numeroDeVendas: u.numero_de_vendas,
+        curso: u.curso,
+        campus: u.campus,
+        fotoUrl: u.foto_url ?? null,
     };
 }
 
-//o que pode ir pro frontend de um produto (do vendedor vai só id e nome)
+//categoria do produto: na comida é o tipo (DOCE, SALGADO...), no produto geral é o campo categoria (LIVROS...)
+function categoria_de(prod: produto): string {
+
+    if(prod instanceof comida)
+        return prod.tipo;
+
+    if(prod instanceof geral)
+        return prod.categoria;
+
+    return "";
+}
+
+//o que pode ir pro frontend de um produto (do vendedor vai só id, nome e foto)
 function produto_json(prod: produto) {
     return {
         id: prod.id_produto,
@@ -83,8 +100,11 @@ function produto_json(prod: produto) {
         horaInicio: hora_texto(prod.horario_inicio),
         horaFim: hora_texto(prod.horario_final),
         tipo: prod instanceof comida ? prod.tipo : null, // só comida tem tipo; null = produto geral
+        categoria: categoria_de(prod),
+        descricao: prod.descricao, //a legenda do feed
+        fotoUrl: prod.foto_url ?? null,
         disponivelAgora: prod.esta_disponivel(horario_agora()), //tem estoque e está dentro do horário agora
-        vendedor: { id: prod.vendedor.id_user, nome: prod.vendedor.nome },
+        vendedor: { id: prod.vendedor.id_user, nome: prod.vendedor.nome, fotoUrl: prod.vendedor.foto_url ?? null },
     };
 }
 
@@ -147,6 +167,62 @@ interface dados_produto {
     inicio: horario;
     fim: horario;
     tipo?: string; //só comida tem
+    categoria: string; //só produto geral usa (comida usa o tipo)
+    descricao: string; //legenda
+    foto?: string | null; //data URL de uma foto nova, o endereço da foto que já tinha, ou null pra tirar a foto
+}
+
+//a foto chega do frontend como texto: "data:image/webp;base64,AAAA..." (o app já diminui a foto no celular)
+const FOTO_DATA_URL = /^data:image\/(webp|jpeg|png);base64,([A-Za-z0-9+/=]+)$/;
+const TAMANHO_MAX_FOTO = 5 * 1024 * 1024; //5 MB
+
+//grava a foto na pasta uploads e devolve o endereço dela (ex.: /uploads/abc.webp)
+//o nome do arquivo é sempre um id aleatório: nunca uso um nome que veio de fora
+function salvar_foto(data_url: string): string | undefined {
+
+    const partes = FOTO_DATA_URL.exec(data_url);
+    if(!partes)
+        return undefined;
+
+    const bytes = Buffer.from(partes[2], "base64"); //base64 -> bytes da imagem
+
+    if(bytes.length > TAMANHO_MAX_FOTO)
+        return undefined;
+
+    if(!existsSync("uploads"))
+        mkdirSync("uploads");
+
+    const nome_arquivo = crypto.randomUUID() + "." + partes[1];
+    writeFileSync("uploads/" + nome_arquivo, bytes);
+
+    return "/uploads/" + nome_arquivo;
+}
+
+//apaga uma foto antiga da pasta uploads (só se for mesmo um arquivo nosso, nunca outro caminho)
+function apagar_foto(url: string | undefined) {
+
+    if(!url || !/^\/uploads\/[a-f0-9-]+\.(webp|jpeg|png)$/.test(url))
+        return;
+
+    rmSync("." + url, { force: true }); //force: se o arquivo não existir, não dá erro
+}
+
+//decide a foto de um produto ou perfil a partir do que veio na requisição
+//devolve o endereço novo, ou o texto do erro dentro de { erro }
+function ler_foto(foto: string | null | undefined, atual: string | undefined): string | undefined | { erro: string } {
+
+    if(foto === undefined || foto === atual)
+        return atual; //não veio nada ou veio a mesma: mantém
+
+    if(foto === null || foto === "")
+        return undefined; //pediu pra tirar a foto
+
+    const nova = salvar_foto(foto);
+
+    if(!nova)
+        return { erro: "A foto precisa ser uma imagem JPG, PNG ou WEBP de até 5 MB." };
+
+    return nova;
 }
 
 //confere o corpo de criar/editar produto
@@ -159,7 +235,10 @@ function ler_dados_produto(corpo: { [campo: string]: unknown } | undefined): str
         quantidade,
         horaInicio,
         horaFim,
-        tipo
+        tipo,
+        categoria,
+        descricao,
+        foto
     } = corpo ?? {};
 
     const inicio = ler_hora(horaInicio);
@@ -184,6 +263,18 @@ function ler_dados_produto(corpo: { [campo: string]: unknown } | undefined): str
     if(tipo !== undefined && tipo !== null && (typeof tipo !== "string" || tipo.trim() === ""))
         return "O tipo precisa ser um texto (ex.: Doce, Salgado).";
 
+    if(categoria !== undefined && categoria !== null && typeof categoria !== "string")
+        return "A categoria precisa ser um texto (ex.: LIVROS).";
+
+    if(descricao !== undefined && descricao !== null && typeof descricao !== "string")
+        return "A descrição precisa ser um texto.";
+
+    if(typeof descricao === "string" && descricao.length > 1000)
+        return "A descrição pode ter no máximo 1000 caracteres.";
+
+    if(foto !== undefined && foto !== null && typeof foto !== "string")
+        return "A foto precisa ser enviada como texto (data URL).";
+
     return {
         nome: nome.trim(),
         preco: preco,
@@ -191,6 +282,9 @@ function ler_dados_produto(corpo: { [campo: string]: unknown } | undefined): str
         inicio: inicio,
         fim: fim,
         tipo: typeof tipo === "string" ? tipo.trim() : undefined,
+        categoria: typeof categoria === "string" ? categoria.trim() : "",
+        descricao: typeof descricao === "string" ? descricao.trim() : "",
+        foto: foto as string | null | undefined,
     };
 }
 
@@ -304,6 +398,9 @@ function vendedor_json(u: usuario) {
         id: u.id_user,
         nome: u.nome,
         numeroDeVendas: u.numero_de_vendas,
+        curso: u.curso,
+        campus: u.campus,
+        fotoUrl: u.foto_url ?? null,
     };
 }
 
@@ -336,7 +433,7 @@ function conversa_json(c: conversa, eu: usuario) {
 
     return {
         id: c.id_conversa,
-        outro: outro ? { id: outro.id_user, nome: outro.nome } : null,
+        outro: outro ? vendedor_json(outro) : null, //só o que é público (sem email e telefone)
         produto: c.produto ? produto_json(c.produto) : null, //null quando a conversa não é sobre um produto
         ultimaMensagem: ultima ? mensagem_json(ultima) : null,
         naoLidas: c.nao_lidas(eu),
@@ -356,7 +453,8 @@ function achar_conversa(eu: usuario, id: string): conversa | undefined {
 
 const app = express();
 
-app.use(express.json()); // faz o express transformar o corpo JSON da requisição
+app.use(express.json({ limit: "8mb" })); // faz o express transformar o corpo JSON da requisição (8mb por causa das fotos)
+app.use("/uploads", express.static("uploads")); //as fotos ficam acessíveis em /uploads/nome.webp
 // ele transforma no req.body pra ser usado dps nas minhas funções
 
 
@@ -399,7 +497,9 @@ app.post("/api/auth/cadastro", (req, res) => {
         nome,
         email,
         senha,
-        telefone
+        telefone,
+        curso,
+        campus
     } = req.body ?? {}; //pegou os valores trazidos na requisição (o ?? {} evita quebrar se vier sem corpo)
 
     //confere se os campos obrigatórios vieram e são texto
@@ -424,6 +524,10 @@ app.post("/api/auth/cadastro", (req, res) => {
     } catch(e) {
         return res.status(400).json({ erro: { codigo: "DADOS_INVALIDOS", mensagem: (e as Error).message } });
     }
+
+    //curso e campus são opcionais (aparecem no perfil)
+    novo_usuario.curso = typeof curso === "string" ? curso.trim() : "";
+    novo_usuario.campus = typeof campus === "string" ? campus.trim() : "";
 
     mercado.usuarios.push(novo_usuario);
     salvar(); //grava no banco
@@ -509,6 +613,17 @@ app.post("/api/minha-loja/produtos", exigir_login, (req, res) => {
     //com tipo vira comida, sem tipo vira produto geral
     const novo_produto = eu.criar_produto(dados.nome, dados.preco, dados.quantidade, dados.inicio, dados.fim, dados.tipo);
 
+    const foto = ler_foto(dados.foto, undefined); //grava a foto na pasta uploads (se veio)
+
+    if(typeof foto === "object") //veio { erro }
+        return res.status(400).json({ erro: { codigo: "FOTO_INVALIDA", mensagem: foto.erro } });
+
+    novo_produto.descricao = dados.descricao;
+    novo_produto.foto_url = foto;
+
+    if(novo_produto instanceof geral)
+        novo_produto.categoria = dados.categoria;
+
     mercado.produtos.push(novo_produto); //o criar_produto só cria, quem guarda no mercado é a rota
     salvar(); //grava no banco
 
@@ -586,9 +701,24 @@ app.put("/api/minha-loja/produtos/:id", exigir_login, (req, res) => {
     prod.quantidade = dados.quantidade;
     prod.horario_inicio = dados.inicio;
     prod.horario_final = dados.fim;
+    prod.descricao = dados.descricao;
 
     if(prod instanceof comida && dados.tipo)
         prod.tipo = dados.tipo;
+
+    if(prod instanceof geral)
+        prod.categoria = dados.categoria;
+
+    //foto: se veio uma nova, grava e apaga a antiga
+    const foto = ler_foto(dados.foto, prod.foto_url);
+
+    if(typeof foto === "object")
+        return res.status(400).json({ erro: { codigo: "FOTO_INVALIDA", mensagem: foto.erro } });
+
+    if(foto !== prod.foto_url) {
+        apagar_foto(prod.foto_url);
+        prod.foto_url = foto;
+    }
 
     salvar();
 
@@ -625,6 +755,7 @@ app.delete("/api/minha-loja/produtos/:id", exigir_login, (req, res) => {
     //tiro o produto da lista do mercado
     const posicao = mercado.produtos.indexOf(prod); //indexOf: em que posição da lista ele está
     mercado.produtos.splice(posicao, 1); //splice(posição, 1): remove 1 item a partir dessa posição
+    apagar_foto(prod.foto_url); //a foto não serve mais pra nada
 
     salvar(); //como o salvar regrava a tabela inteira, o produto some do banco também
 
@@ -865,7 +996,10 @@ app.patch("/api/eu", exigir_login, (req, res) => {
 
     const {
         nome,
-        telefone
+        telefone,
+        curso,
+        campus,
+        foto
     } = req.body ?? {};
 
     //undefined = não veio, então não mexe nesse campo
@@ -874,6 +1008,28 @@ app.patch("/api/eu", exigir_login, (req, res) => {
 
     if(telefone !== undefined && typeof telefone !== "string")
         return res.status(400).json({ erro: { codigo: "DADOS_INVALIDOS", mensagem: "O telefone precisa ser um texto." } });
+
+    if((curso !== undefined && typeof curso !== "string") || (campus !== undefined && typeof campus !== "string"))
+        return res.status(400).json({ erro: { codigo: "DADOS_INVALIDOS", mensagem: "Curso e campus precisam ser textos." } });
+
+    if(foto !== undefined && foto !== null && typeof foto !== "string")
+        return res.status(400).json({ erro: { codigo: "DADOS_INVALIDOS", mensagem: "A foto precisa ser enviada como texto (data URL)." } });
+
+    const nova_foto = ler_foto(foto, eu.foto_url);
+
+    if(typeof nova_foto === "object")
+        return res.status(400).json({ erro: { codigo: "FOTO_INVALIDA", mensagem: nova_foto.erro } });
+
+    if(nova_foto !== eu.foto_url) {
+        apagar_foto(eu.foto_url);
+        eu.foto_url = nova_foto;
+    }
+
+    if(curso !== undefined)
+        eu.curso = curso.trim();
+
+    if(campus !== undefined)
+        eu.campus = campus.trim();
 
     if(nome !== undefined)
         eu.nome = nome.trim();
@@ -1005,8 +1161,8 @@ app.get("/api/produtos", (req, res) => {
         if(tipo === "ITEM" && prod instanceof comida)
             continue;
 
-        //categorias: só comida tem tipo, então produto geral nunca passa nesse filtro
-        if(lista_categorias.length > 0 && !(prod instanceof comida && lista_categorias.includes(prod.tipo.toLowerCase())))
+        //categorias: na comida compara com o tipo (DOCE...), no produto geral com a categoria (LIVROS...)
+        if(lista_categorias.length > 0 && !lista_categorias.includes(categoria_de(prod).toLowerCase()))
             continue;
 
         if(preco_min !== undefined && prod.preco < preco_min)
