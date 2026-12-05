@@ -2,6 +2,7 @@
   "tasks": {
     "dev": "deno run --allow-all --watch main.ts",
     "start": "deno run --allow-all main.ts",
+    "chat": "deno run --allow-all menuChat.ts",
     "tudo": "deno run --allow-all main.ts && git add . && git commit -m \"Atualização POO\" && git push"
   }
 }
