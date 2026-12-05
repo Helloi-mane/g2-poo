@@ -1,9 +1,9 @@
-import { ArrowRight, Cookie, Package, Search, Store } from "lucide-react";
-import { useMemo } from "react";
+import { Search } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { CardProduto, CardVendedor, CardVendedorCircular } from "../componentes/dominio/Cards";
-import { CampusAtual, Logo } from "../componentes/layout/Shell";
-import { Avatar, EstadoVazio, Segmentado, Skeleton, TituloSecao } from "../componentes/ui/Basicos";
+import { PostProduto, PostSkeleton } from "../componentes/dominio/Cards";
+import { Logo } from "../componentes/layout/Shell";
+import { EstadoVazio, Skeleton } from "../componentes/ui/Basicos";
 import {
   CategoriaAlimento,
   CategoriaItem,
@@ -11,37 +11,28 @@ import {
   EMOJI_CATEGORIA_ITEM,
   ROTULO_CATEGORIA_ALIMENTO,
   ROTULO_CATEGORIA_ITEM,
-  TipoProduto,
 } from "../dominio/enums";
-import type { UsuarioPublico } from "../dominio/tipos";
-import { useBusca, useSessao, useVendedoresAtivos } from "../hooks/dados";
-import { cx, primeiroNome } from "../utils/formato";
+import { useBusca, useVendedoresAtivos } from "../hooks/dados";
+import { cx } from "../utils/formato";
 
-type Aba = "fomes" | "outros";
+/** Fileira única do topo: comidas primeiro, depois os desapegos. */
+const CATEGORIAS = [
+  ...Object.values(CategoriaAlimento).map((c) => ({ valor: c as string, rotulo: ROTULO_CATEGORIA_ALIMENTO[c], emoji: EMOJI_CATEGORIA_ALIMENTO[c] })),
+  ...Object.values(CategoriaItem).map((c) => ({ valor: c as string, rotulo: ROTULO_CATEGORIA_ITEM[c], emoji: EMOJI_CATEGORIA_ITEM[c] })),
+];
+
+/** Quantos posts aparecem por vez; o resto entra conforme a pessoa rola a tela. */
+const POR_PAGINA = 6;
 
 export function Inicio() {
   const [params, setParams] = useSearchParams();
-  const aba: Aba = params.get("aba") === "outros" ? "outros" : "fomes";
-  const tipo = aba === "fomes" ? TipoProduto.ALIMENTO : TipoProduto.ITEM;
-  const { data: usuario } = useSessao();
-  const { data: produtos, isPending } = useBusca({ tipo });
+  // a categoria fica na URL (?cat=DOCE): voltar de um produto mantém o filtro
+  const cat = CATEGORIAS.some((c) => c.valor === params.get("cat")) ? params.get("cat")! : undefined;
+  const { data: produtos, isPending } = useBusca({ categorias: cat ? [cat] : undefined });
   const { data: ativos } = useVendedoresAtivos();
 
-  const categorias =
-    aba === "fomes"
-      ? Object.values(CategoriaAlimento).map((c) => ({ valor: c, rotulo: ROTULO_CATEGORIA_ALIMENTO[c], emoji: EMOJI_CATEGORIA_ALIMENTO[c] }))
-      : Object.values(CategoriaItem).map((c) => ({ valor: c, rotulo: ROTULO_CATEGORIA_ITEM[c], emoji: EMOJI_CATEGORIA_ITEM[c] }));
-
-  // lojas da aba atual, derivadas dos produtos
-  const lojas = useMemo(() => {
-    const m = new Map<string, UsuarioPublico>();
-    produtos?.forEach((p) => m.set(p.vendedor.id, p.vendedor));
-    return [...m.values()];
-  }, [produtos]);
-
-  const ativosDaAba = ativos?.filter((v) => lojas.some((l) => l.id === v.id)) ?? [];
-  // vitrine variada: intercala as lojas (abertas agora primeiro), como um feed
-  const disponiveis = useMemo(() => {
+  // feed variado: só o que tem estoque, alternando entre vendedores (quem está aberto agora vem antes)
+  const feed = useMemo(() => {
     const porLoja = new Map<string, NonNullable<typeof produtos>>();
     for (const p of produtos ?? []) if (p.estoque > 0) porLoja.set(p.vendedorId, [...(porLoja.get(p.vendedorId) ?? []), p]);
     const abertas = new Set(ativos?.map((v) => v.id));
@@ -51,162 +42,111 @@ export function Inicio() {
     return saida;
   }, [produtos, ativos]);
 
+  // scroll infinito: quando o "sensor" no fim da lista aparece na tela, mostra mais POR_PAGINA posts
+  const [visiveis, setVisiveis] = useState(POR_PAGINA);
+  const sensor = useRef<HTMLDivElement>(null);
+  useEffect(() => setVisiveis(POR_PAGINA), [cat]);
+  useEffect(() => {
+    const alvo = sensor.current;
+    if (!alvo) return;
+    const observador = new IntersectionObserver(
+      ([e]) => {
+        if (e.isIntersecting) setVisiveis((v) => v + POR_PAGINA);
+      },
+      { rootMargin: "600px" }, // começa a carregar antes de chegar no fim
+    );
+    observador.observe(alvo);
+    return () => observador.disconnect();
+  }, [feed.length, visiveis]);
+
+  const escolher = (valor?: string) => {
+    setParams(valor ? { cat: valor } : {}, { replace: true });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const rotuloAtual = CATEGORIAS.find((c) => c.valor === cat)?.rotulo;
+
   return (
-    <div className="lg:pt-6">
-      {/* Cabeçalho mobile */}
-      <header className="bg-white px-4 pt-[max(12px,env(safe-area-inset-top))] lg:hidden">
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <CampusAtual />
-          </div>
-          <Link to="/perfil" aria-label="Perfil">
-            {usuario && <Avatar nome={usuario.nome} url={usuario.fotoUrl} tamanho={36} />}
-          </Link>
-        </div>
-        <Link
-          to={`/busca?tipo=${tipo}`}
-          className="mt-3 flex h-12 items-center gap-3 rounded-full bg-superficie-2 px-4 text-[15px] text-secundario"
-        >
-          <Search className="size-5 text-primaria" strokeWidth={2.4} />
-          {aba === "fomes" ? "Bateu a fome? Busque aqui" : "Livros, eletrônicos, roupas..."}
+    <div className="mx-auto w-full max-w-[520px] lg:pt-6">
+      {/* Cabeçalho mobile (no computador o menu de cima já tem logo e busca) */}
+      <header className="flex h-14 items-center justify-between bg-white px-4 pt-[env(safe-area-inset-top)] lg:hidden">
+        <Logo className="text-[26px]" />
+        <Link to="/busca" aria-label="Buscar" className="pressionavel -mr-2 flex size-11 items-center justify-center rounded-full text-titulo">
+          <Search className="size-6" strokeWidth={2.2} />
         </Link>
       </header>
 
-      <div className="hidden items-end justify-between lg:flex">
-        <div>
-          <p className="text-secundario">Olá, {usuario ? primeiroNome(usuario.nome) : "estudante"} 👋</p>
-          <h1 className="text-3xl font-extrabold tracking-tight">O que vai ser hoje?</h1>
-        </div>
-        <CampusAtual />
-      </div>
-
-      <Segmentado<Aba>
-        rotulo="Tipo de produto"
-        valor={aba}
-        onChange={(v) => setParams(v === "fomes" ? {} : { aba: v }, { replace: true })}
-        className="sticky top-0 z-20 mt-2 bg-white px-4 lg:static lg:mt-6 lg:px-0"
-        opcoes={[
-          { valor: "fomes", rotulo: "Fomes", icone: <Cookie className="size-5" /> },
-          { valor: "outros", rotulo: "Outros", icone: <Package className="size-5" /> },
-        ]}
-      />
-
-      {/* Categorias */}
-      <nav aria-label="Categorias" className="sem-scrollbar -mb-1 flex gap-3 overflow-x-auto px-4 py-5 lg:gap-4 lg:px-0">
-        {categorias.map((c) => (
-          <Link
+      {/* Categorias: tocar filtra o feed aqui mesmo */}
+      <nav
+        aria-label="Categorias"
+        className="sem-scrollbar sticky top-0 z-20 flex gap-3 overflow-x-auto border-b border-borda bg-white/95 px-4 pt-2 pb-3 backdrop-blur lg:top-[72px] lg:rounded-b-2xl lg:px-3"
+      >
+        <BolinhaCategoria rotulo="Tudo" emoji="✨" ativa={!cat} onClick={() => escolher()} />
+        {CATEGORIAS.map((c) => (
+          <BolinhaCategoria
             key={c.valor}
-            to={`/busca?tipo=${tipo}&cat=${c.valor}`}
-            className="pressionavel group flex w-[72px] shrink-0 flex-col items-center gap-1.5 lg:w-24"
-          >
-            <span className="flex size-16 items-center justify-center rounded-full bg-superficie text-3xl transition-colors group-hover:bg-primaria-suave lg:size-20 lg:text-4xl" aria-hidden>
-              {c.emoji}
-            </span>
-            <span className="text-xs font-semibold text-titulo lg:text-sm">{c.rotulo}</span>
-          </Link>
+            rotulo={c.rotulo}
+            emoji={c.emoji}
+            ativa={cat === c.valor}
+            onClick={() => escolher(cat === c.valor ? undefined : c.valor)}
+          />
         ))}
       </nav>
 
-      {/* Banners */}
-      <section aria-label="Destaques" className="sem-scrollbar flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 lg:grid lg:grid-cols-3 lg:px-0">
-        <Banner
-          para={`/busca?tipo=${tipo}&agora=1`}
-          cor="bg-primaria"
-          titulo={aba === "fomes" ? "Disponível agora" : "Retire hoje"}
-          texto={ativos ? `${ativosDaAba.length} vendedor${ativosDaAba.length === 1 ? "" : "es"} no campus neste momento` : "Vendedores com ponto ativo"}
-          emoji={aba === "fomes" ? "🔥" : "⚡"}
-        />
-        {aba === "fomes" ? (
-          <Banner para="/busca?tipo=ALIMENTO&cat=REFEICAO" cor="bg-[#2E9E5B]" titulo="Marmitas do dia" texto="Reserve até 10h e retire no almoço" emoji="🍱" />
-        ) : (
-          <Banner para="/busca?tipo=ITEM&cat=LIVROS" cor="bg-[#2C6FD1]" titulo="Fim de semestre" texto="Livros e materiais com preço de veterano" emoji="📚" />
-        )}
-        {usuario?.perfilVendedor ? (
-          <Banner para="/minha-loja/produtos/novo" cor="bg-titulo" titulo="Novo produto" texto="Publique em menos de 1 minuto" emoji="➕" />
-        ) : (
-          <Banner para="/perfil?ativar=1" cor="bg-titulo" titulo="Venda no Unifood" texto="Ative seu perfil de vendedor grátis" emoji="🏪" />
-        )}
-      </section>
-
-      {/* Abertos agora */}
-      {ativosDaAba.length > 0 && (
-        <section className="mt-6 px-4 lg:px-0">
-          <TituloSecao>Abertos agora</TituloSecao>
-          <div className="sem-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 lg:mx-0 lg:px-0">
-            {ativosDaAba.map((v) => (
-              <CardVendedorCircular key={v.id} v={v} />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Produtos */}
-      <section className="mt-7 px-4 lg:px-0">
-        <TituloSecao
-          acao={
-            <Link to={`/busca?tipo=${tipo}`} className="inline-flex items-center gap-1 text-sm font-bold text-primaria-texto">
-              Ver tudo <ArrowRight className="size-4" />
-            </Link>
-          }
-        >
-          {aba === "fomes" ? "Para matar a fome" : "Desapegos da galera"}
-        </TituloSecao>
+      {/* Feed */}
+      <section aria-label={rotuloAtual ? `Produtos: ${rotuloAtual}` : "Feed de produtos"} className="flex flex-col lg:mt-4 lg:gap-4">
         {isPending ? (
-          <GradeSkeleton />
-        ) : disponiveis.length === 0 ? (
-          <EstadoVazio emoji="🍽️" titulo="Nada por aqui ainda" texto="Volte mais tarde — os vendedores publicam ao longo do dia." />
+          <>
+            <PostSkeleton />
+            <PostSkeleton />
+          </>
+        ) : feed.length === 0 ? (
+          <EstadoVazio
+            emoji="🍽️"
+            titulo={rotuloAtual ? `Nada em ${rotuloAtual.toLowerCase()} agora` : "Nada por aqui ainda"}
+            texto="Os vendedores publicam ao longo do dia. Dá uma olhada em outra categoria."
+            acao={
+              cat && (
+                <button type="button" onClick={() => escolher()} className="font-bold text-primaria-texto">
+                  Ver tudo
+                </button>
+              )
+            }
+          />
         ) : (
-          <div className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 lg:grid-cols-5 lg:gap-x-5">
-            {disponiveis.slice(0, 10).map((p, i) => (
-              <CardProduto key={p.id} p={p} prioridade={i < 4} />
+          <>
+            {feed.slice(0, visiveis).map((p, i) => (
+              <PostProduto key={p.id} p={p} prioridade={i < 2} />
             ))}
-          </div>
+            {visiveis < feed.length ? (
+              <div ref={sensor}>
+                <PostSkeleton />
+              </div>
+            ) : (
+              <p className="py-10 text-center text-sm text-secundario">Você viu tudo por enquanto 👀</p>
+            )}
+          </>
         )}
       </section>
-
-      {/* Lojas */}
-      {lojas.length > 0 && (
-        <section className="mt-8 px-4 lg:px-0">
-          <TituloSecao>
-            <span className="inline-flex items-center gap-2">
-              <Store className="size-5 text-primaria" /> Lojas do campus
-            </span>
-          </TituloSecao>
-          <div className="divide-y divide-borda lg:grid lg:grid-cols-2 lg:gap-x-8 lg:divide-y-0">
-            {lojas.map((v) => (
-              <CardVendedor key={v.id} v={v} />
-            ))}
-          </div>
-        </section>
-      )}
-
-      <footer className="hidden pt-16 text-center lg:block">
-        <Logo className="text-2xl opacity-40" />
-        <p className="mt-1 text-sm text-secundario">Marketplace universitário · pagamento e retirada no campus</p>
-      </footer>
     </div>
   );
 }
 
-function Banner({ para, cor, titulo, texto, emoji }: { para: string; cor: string; titulo: string; texto: string; emoji: string }) {
+function BolinhaCategoria({ rotulo, emoji, ativa, onClick }: { rotulo: string; emoji: string; ativa: boolean; onClick: () => void }) {
   return (
-    <Link
-      to={para}
-      className={cx(
-        "pressionavel relative flex h-32 w-[82%] shrink-0 snap-start flex-col justify-end overflow-hidden rounded-2xl p-4 text-white sm:w-[46%] lg:w-auto",
-        cor,
-      )}
-    >
-      <span className="absolute top-1 right-2 rotate-12 text-[60px] leading-none select-none lg:text-[68px]" aria-hidden>
-        {emoji}
+    <button type="button" onClick={onClick} aria-pressed={ativa} className="pressionavel flex w-[68px] shrink-0 flex-col items-center gap-1.5">
+      {/* o anel vermelho marca a categoria escolhida */}
+      <span className={cx("rounded-full p-[3px] transition-colors", ativa ? "bg-primaria" : "bg-borda")}>
+        <span className="flex size-[58px] items-center justify-center rounded-full border-[3px] border-white bg-superficie text-[28px]" aria-hidden>
+          {emoji}
+        </span>
       </span>
-      <span className="absolute -right-10 -bottom-12 size-36 rounded-full bg-white/10" aria-hidden />
-      <p className="relative max-w-[70%] text-xl leading-tight font-extrabold tracking-tight">{titulo}</p>
-      <p className="relative mt-0.5 max-w-[75%] text-[13px] leading-snug text-white/90">{texto}</p>
-    </Link>
+      <span className={cx("max-w-full truncate text-xs", ativa ? "font-bold text-titulo" : "font-medium text-secundario")}>{rotulo}</span>
+    </button>
   );
 }
 
+/** Grade de carregamento (usada pela Busca). */
 export function GradeSkeleton({ n = 6 }: { n?: number }) {
   return (
     <div className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 lg:grid-cols-5 lg:gap-x-5">

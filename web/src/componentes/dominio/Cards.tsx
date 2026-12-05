@@ -11,8 +11,8 @@ import {
 } from "../../dominio/enums";
 import { algumPontoAtivo, proximaAbertura } from "../../dominio/regras";
 import type { Produto, ProdutoComVendedor, ReservaDetalhada, UsuarioPublico } from "../../dominio/tipos";
-import { cx, dataHora, descreverPonto, diaRelativo, duracaoRestante, hora, reais } from "../../utils/formato";
-import { Avatar, Badge, Estrela, Imagem, PontoPulsante, type TomBadge } from "../ui/Basicos";
+import { cx, dataHora, descreverPonto, diaRelativo, duracaoRestante, hora, reais, tempoDesde } from "../../utils/formato";
+import { Avatar, Badge, Estrela, Imagem, PontoPulsante, Skeleton, type TomBadge } from "../ui/Basicos";
 
 export const emojiDe = (p: Produto) =>
   p.tipo === TipoProduto.ALIMENTO ? EMOJI_CATEGORIA_ALIMENTO[p.categoria] : EMOJI_CATEGORIA_ITEM[p.categoria];
@@ -51,7 +51,7 @@ export function StatusLoja({ vendedor, compacto }: { vendedor: UsuarioPublico; c
 
 // ---------- Produto ----------
 
-function SeloProduto({ p }: { p: Produto }) {
+export function SeloProduto({ p }: { p: Produto }) {
   if (p.estoque === 0) return <Badge tom="escuro">Esgotado</Badge>;
   if (p.tipo === TipoProduto.ALIMENTO && p.estoque <= 5) return <Badge tom="vermelho" className="bg-white">Últimas {p.estoque}</Badge>;
   if (p.tipo === TipoProduto.ALIMENTO && p.feitoNoDia) return <Badge tom="verde" className="bg-white">Feito hoje</Badge>;
@@ -82,6 +82,75 @@ export function CardProduto({ p, prioridade }: { p: ProdutoComVendedor; priorida
         <p className="mt-0.5 truncate text-xs text-secundario">{p.vendedor.perfilVendedor?.nomeLoja ?? p.vendedor.nome}</p>
       </div>
     </Link>
+  );
+}
+
+/** Post do feed da tela inicial: cabeçalho do vendedor, foto grande, preço e a legenda escrita pelo vendedor. */
+export function PostProduto({ p, prioridade }: { p: ProdutoComVendedor; prioridade?: boolean }) {
+  const [legendaAberta, setLegendaAberta] = useState(false);
+  const nomeLoja = p.vendedor.perfilVendedor?.nomeLoja ?? p.vendedor.nome;
+  const legendaLonga = p.descricao.length > 90;
+  return (
+    <article className="border-b border-borda pb-4 lg:rounded-2xl lg:border lg:pb-3">
+      <header className="flex items-center gap-3 px-4 py-3 lg:px-3">
+        <Link to={`/loja/${p.vendedor.id}`} className="flex min-w-0 flex-1 items-center gap-3">
+          <Avatar nome={nomeLoja} url={p.vendedor.fotoUrl} tamanho={36} />
+          <span className="flex min-w-0 flex-col leading-tight">
+            <span className="truncate text-sm font-bold text-titulo">{nomeLoja}</span>
+            <StatusLoja vendedor={p.vendedor} compacto />
+          </span>
+        </Link>
+        <span className="shrink-0 text-xs text-secundario">{tempoDesde(p.criadoEm)}</span>
+      </header>
+
+      <Link to={`/produto/${p.id}`} className="relative block" aria-label={`${p.titulo}, ${reais(p.preco)}`}>
+        <Imagem src={p.fotoUrl} alt={p.titulo} emoji={emojiDe(p)} prioridade={prioridade} className="aspect-[4/5] w-full lg:rounded-none" />
+        <div className="absolute top-3 left-3">
+          <SeloProduto p={p} />
+        </div>
+      </Link>
+
+      <div className="flex items-start gap-3 px-4 pt-3 lg:px-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-lg leading-tight font-extrabold text-titulo">{reais(p.preco)}</p>
+          <h3 className="truncate text-[15px] font-semibold text-texto">{p.titulo}</h3>
+        </div>
+        <Link
+          to={`/produto/${p.id}`}
+          className="pressionavel inline-flex h-10 shrink-0 items-center rounded-full bg-primaria px-5 text-sm font-bold text-white hover:bg-primaria-forte"
+        >
+          Reservar
+        </Link>
+      </div>
+
+      {p.descricao && (
+        <div className="mt-1.5 px-4 lg:px-3">
+          {/* legenda do vendedor: até 2 linhas, "mais" abre o resto */}
+          <p className={cx("text-sm leading-snug whitespace-pre-line text-texto", !legendaAberta && "line-clamp-2")}>
+            <span className="font-bold text-titulo">{nomeLoja}</span> {p.descricao}
+          </p>
+          {legendaLonga && !legendaAberta && (
+            <button type="button" onClick={() => setLegendaAberta(true)} className="text-sm font-semibold text-secundario">
+              mais
+            </button>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
+
+export function PostSkeleton() {
+  return (
+    <div className="border-b border-borda pb-4 lg:rounded-2xl lg:border">
+      <div className="flex items-center gap-3 px-4 py-3">
+        <Skeleton className="size-9 rounded-full" />
+        <Skeleton className="h-4 w-32" />
+      </div>
+      <Skeleton className="aspect-[4/5] w-full rounded-none" />
+      <Skeleton className="mx-4 mt-3 h-5 w-24" />
+      <Skeleton className="mx-4 mt-2 h-4 w-3/4" />
+    </div>
   );
 }
 
