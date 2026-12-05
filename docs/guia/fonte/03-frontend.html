@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Unifood — Guia 3: o app (frontend)</title>
+<link rel="stylesheet" href="estilo.css">
+<style>@page { @bottom-left { content: "Unifood · Guia 3 — App (frontend)"; } }</style>
+</head>
+<body>
+
+<section class="capa">
+  <div class="logo">unifood<span></span></div>
+  <div class="numero">Guia 3 de 3</div>
+  <div class="titulo">O app: telas, React e a ligação com a API</div>
+  <div class="sub">Como o app da pasta web/ é organizado, como as telas são montadas com React, como os dados chegam até elas e como um toque no celular vira um pedido para a API. Explicado do zero, com o código de verdade.</div>
+  <div class="rodape">Projeto de POO · Grupo do Unifood · pasta web/ · React, TypeScript, Vite, Tailwind e PWA</div>
+</section>
+
+<nav class="sumario">
+  <h2>Sumário</h2>
+  <ol>
+    <li><a href="#c1">1. Conceitos do zero: React, componentes e estado</a></li>
+    <li><a href="#c2">2. As ferramentas: Vite, TypeScript, Tailwind e PWA</a></li>
+    <li><a href="#c3">3. Organização das pastas</a></li>
+    <li><a href="#c4">4. Como o app começa: rotas e telas</a></li>
+    <li><a href="#c5">5. A camada de serviços: mock ou API</a></li>
+    <li><a href="#c6">6. Dados nas telas: os hooks e o React Query</a></li>
+    <li><a href="#c7">7. As telas principais</a>
+      <ol>
+        <li><a href="#c7-feed">O feed (tela inicial)</a></li>
+        <li><a href="#c7-produto">Produto e reserva</a></li>
+        <li><a href="#c7-vendedor">Área do vendedor</a></li>
+        <li><a href="#c7-outras">Login, cadastro, chat e perfil</a></li>
+      </ol>
+    </li>
+    <li><a href="#c8">8. O caminho de um toque: "Confirmar reserva"</a></li>
+    <li><a href="#c9">9. Como acrescentar uma tela ou um campo</a></li>
+    <li><a href="#respostas">Respostas do "Para fixar"</a></li>
+  </ol>
+</nav>
+
+<!-- ===================================================================== -->
+<h1 id="c1"><span class="cap">Capítulo 1</span>Conceitos do zero: React, componentes e estado</h1>
+<p>O app do Unifood é um <strong>site</strong> feito para funcionar como app de celular. Ele roda no navegador, e quem monta as telas é o <strong>React</strong>, uma biblioteca de JavaScript.</p>
+
+<div class="caixa conceito"><span class="rotulo">Componente</span>
+<p>No React, a tela é montada com <strong>componentes</strong>: funções que devolvem um pedaço de tela. Um botão é um componente, um card de produto é um componente, e a tela inteira também. Componentes são usados como se fossem tags de HTML: <code>&lt;PostProduto p={produto} /&gt;</code>.</p>
+<p>O "HTML dentro do JavaScript" se chama <strong>JSX</strong>. Dentro dele, <code>{ … }</code> insere um valor do código: <code>&lt;h3&gt;{p.titulo}&lt;/h3&gt;</code> mostra o título do produto.</p>
+</div>
+
+<div class="caixa conceito"><span class="rotulo">Props</span>
+<p><strong>Props</strong> são os dados que um componente recebe de quem o usa, como os parâmetros de uma função. Em <code>&lt;PostProduto p={produto} prioridade={true} /&gt;</code>, as props são <code>p</code> e <code>prioridade</code>. O componente não altera as props: ele só as usa para desenhar.</p>
+</div>
+
+<div class="caixa conceito"><span class="rotulo">Estado (useState) e redesenho</span>
+<p><strong>Estado</strong> é um dado que o componente guarda e que pode mudar, por exemplo "a legenda está aberta?". Cria-se com <code>const [aberta, setAberta] = useState(false)</code>: <code>aberta</code> é o valor atual, e <code>setAberta(true)</code> muda o valor.</p>
+<p>O ponto central do React: <strong>quando o estado muda, o React desenha o componente de novo</strong>, sozinho. Você não "apaga e escreve" na tela: você muda o dado, e a tela acompanha.</p>
+</div>
+
+<div class="caixa conceito"><span class="rotulo">Hooks (use…)</span>
+<p>Funções que começam com <code>use</code> são <strong>hooks</strong>: dão "poderes" a um componente. <code>useState</code> guarda estado; <code>useEffect</code> roda algo depois de desenhar (por exemplo, observar a rolagem da tela); <code>useMemo</code> guarda um cálculo para não refazer sem necessidade; <code>useNavigate</code> muda de tela. Nós também criamos os nossos, como <code>useReservar</code> (capítulo 6).</p>
+</div>
+
+<h2>Um componente pequeno, do nosso app</h2>
+<codigo arquivo="web/src/paginas/Inicio.tsx" de="function BolinhaCategoria" ate="}" titulo="A bolinha de categoria do topo do feed"></codigo>
+<p>Lendo: a função recebe quatro props (<code>rotulo</code>, <code>emoji</code>, <code>ativa</code>, <code>onClick</code>) e devolve um botão. Se <code>ativa</code> for verdadeiro, o anel fica vermelho (<code>bg-primaria</code>); se não, cinza (<code>bg-borda</code>). Quem usa a bolinha decide o que acontece no clique, passando a função <code>onClick</code>.</p>
+
+<!-- ===================================================================== -->
+<h1 id="c2"><span class="cap">Capítulo 2</span>As ferramentas: Vite, TypeScript, Tailwind e PWA</h1>
+<table>
+  <thead><tr><th>Ferramenta</th><th>O que faz no projeto</th></tr></thead>
+  <tbody>
+    <tr><td><strong>TypeScript</strong></td><td>JavaScript com tipos. Os arquivos <code>.tsx</code> são TypeScript com JSX. Ajuda a achar erros antes de rodar (<code>npm run typecheck</code>).</td></tr>
+    <tr><td><strong>Vite</strong></td><td>Roda o app enquanto programamos (<code>npm run dev</code>) e atualiza a tela na hora em que você salva. Também gera a versão final (<code>npm run build</code>) e faz o proxy para a API.</td></tr>
+    <tr><td><strong>Tailwind CSS</strong></td><td>O visual é escrito com classes curtas direto no JSX: <code>rounded-full</code> (cantos redondos), <code>px-4</code> (espaço nas laterais), <code>text-sm</code> (texto pequeno), <code>lg:</code> (só em telas grandes). As cores do Unifood (vermelho <code>primaria</code> etc.) ficam em <code>src/estilos/globais.css</code>.</td></tr>
+    <tr><td><strong>React Router</strong></td><td>Troca de tela conforme o endereço: <code>/</code> é o feed, <code>/produto/abc</code> é um produto…</td></tr>
+    <tr><td><strong>React Query</strong></td><td>Busca os dados, guarda numa memória (cache) e atualiza as telas (capítulo 6).</td></tr>
+    <tr><td><strong>PWA</strong></td><td>"Progressive Web App": permite instalar o site na tela inicial do celular e abrir em tela cheia, como um app.</td></tr>
+  </tbody>
+</table>
+
+<div class="caixa dica"><span class="rotulo">Mobile-first</span><p>O app foi pensado primeiro para o celular. As classes sem prefixo valem para o celular, e as com <code>lg:</code> ajustam para o computador. Para ver a versão de celular no computador, abra <code>/celular.html</code>, que mostra o app numa moldura de celular.</p></div>
+
+<!-- ===================================================================== -->
+<h1 id="c3"><span class="cap">Capítulo 3</span>Organização das pastas</h1>
+<pre class="solto">web/src/
+├── main.tsx              Ponto de partida: liga o React e o React Query
+├── App.tsx               As rotas (qual tela para cada endereço) e as proteções de login
+├── paginas/              As TELAS
+│   ├── Inicio.tsx            Feed estilo Instagram (tela inicial)
+│   ├── Busca.tsx             Busca com filtros
+│   ├── Produto.tsx           Página do produto + reservar
+│   ├── Loja.tsx              Página pública de um vendedor
+│   ├── Reservas.tsx, ReservaDetalhe.tsx    Minhas reservas
+│   ├── Conversas.tsx, Chat.tsx             Chat
+│   ├── Perfil.tsx, EditarPerfil.tsx        Perfil
+│   ├── auth/                 Entrar, Cadastro, VerificarEmail
+│   └── vendedor/             Painel, MeusProdutos, FormProduto, ReservasRecebidas, Pontos
+├── componentes/          PEÇAS reaproveitadas
+│   ├── ui/                   Botões, campos, avatar, imagem, sheet (janela de baixo), toasts…
+│   ├── dominio/Cards.tsx     Cards de produto, post do feed, card de reserva, status da loja…
+│   └── layout/Shell.tsx      Moldura do app: barra de abas (celular) e menu de cima (computador)
+├── hooks/dados.ts        Os hooks que ligam telas e dados (React Query)
+├── servicos/             DE ONDE vêm os dados
+│   ├── contratos.ts          O "contrato": quais funções existem (interfaces)
+│   ├── index.ts              Escolhe mock ou API
+│   └── http/servicosHttp.ts  Implementação que chama a nossa API
+├── mock/                 Dados de exemplo do modo demonstração (seed.ts, servicosMock.ts)
+├── dominio/              Tipos (tipos.ts), categorias (enums.ts), regras e erros
+└── utils/                Formatar preço e data, ler foto, avisos</pre>
+
+<div class="caixa conceito"><span class="rotulo">Por que separar assim?</span><p>Cada pasta tem uma responsabilidade. As <strong>telas</strong> não sabem de onde vêm os dados, os <strong>serviços</strong> não sabem como a tela é desenhada, e os <strong>componentes</strong> são reaproveitados em várias telas. Foi essa separação que permitiu trocar os dados de exemplo pela API de verdade sem mexer nas telas.</p></div>
+
+<!-- ===================================================================== -->
+<h1 id="c4"><span class="cap">Capítulo 4</span>Como o app começa: rotas e telas</h1>
+<codigo arquivo="web/src/main.tsx" de="const queryClient" ate="});" titulo="main.tsx: a configuração do React Query"></codigo>
+<codigo arquivo="web/src/main.tsx" de="createRoot(" ate=");" titulo="main.tsx: o React assume a página"></codigo>
+<p><code>createRoot(...).render(...)</code> diz ao React: "desenhe o componente <code>App</code> dentro do elemento <code>root</code> da página". O <code>QueryClientProvider</code> em volta deixa o React Query disponível para todas as telas.</p>
+
+<h2>As rotas</h2>
+<codigo arquivo="web/src/App.tsx" de="&lt;Route path=&quot;/entrar&quot;" max="24" titulo="Cada endereço, uma tela"></codigo>
+<p>Cada <code>&lt;Route&gt;</code> liga um caminho a uma tela. <code>:id</code> é um pedaço variável: em <code>/produto/abc</code>, a tela de produto recebe <code>id = "abc"</code> (com o hook <code>useParams</code>).</p>
+
+<h3>Telas protegidas</h3>
+<codigo arquivo="web/src/App.tsx" de="function Protegida" ate="}"></codigo>
+<p>As telas de dentro do app ficam dentro de <code>&lt;Protegida&gt;</code>. Enquanto descobre se tem alguém logado, mostra a tela vermelha com o logo (<code>Splash</code>). Se não tem ninguém, manda para <code>/entrar</code> e lembra de onde a pessoa veio (<code>state: { de }</code>), para voltar depois do login. Do mesmo jeito, <code>SoVisitante</code> tira quem já está logado das telas de login e cadastro.</p>
+
+<h3>Carregar sob demanda</h3>
+<codigo arquivo="web/src/App.tsx" de="// telas menos acessadas são carregadas" max="2"></codigo>
+<p><code>lazy</code> faz a tela só ser baixada quando alguém abre aquele endereço. Assim o primeiro carregamento no celular fica mais leve. Enquanto baixa, aparece um "carregando" (<code>Suspense</code>).</p>
+
+<h2>A moldura: abas embaixo, menu em cima</h2>
+<codigo arquivo="web/src/componentes/layout/Shell.tsx" de="const ABAS = [" ate="] as const;"></codigo>
+<p>No celular, essas abas ficam na barra de baixo. No computador, viram o menu de cima. O <code>Shell.tsx</code> também esconde a barra de baixo em telas que têm um botão fixo próprio, como a do produto.</p>
+
+<!-- ===================================================================== -->
+<h1 id="c5"><span class="cap">Capítulo 5</span>A camada de serviços: mock ou API</h1>
+<p>As telas nunca fazem pedidos HTTP diretamente. Elas usam um objeto <code>api</code>, que tem tudo o que o app sabe fazer: <code>api.auth.entrar(...)</code>, <code>api.reservas.reservar(...)</code>…</p>
+
+<h2>O contrato</h2>
+<div class="caixa conceito"><span class="rotulo">Conceito do zero: interface como contrato</span><p>Uma <code>interface</code> do TypeScript lista funções (nomes, parâmetros e retorno) <strong>sem dizer como funcionam</strong>. É um contrato: qualquer implementação que cumpra a interface serve. Temos duas implementações do mesmo contrato, o <strong>mock</strong> e o <strong>HTTP</strong>, e as telas funcionam igual com qualquer uma. Isso é <strong>polimorfismo</strong>, um dos pilares de POO.</p></div>
+<codigo arquivo="web/src/servicos/contratos.ts" de="export interface ReservaService {" ate="}" titulo="Exemplo: o contrato das reservas"></codigo>
+<p>O <code>Promise&lt;…&gt;</code> no retorno quer dizer que a resposta <strong>não é imediata</strong> (vai e volta da API). Quem chama usa <code>await</code> para esperar.</p>
+
+<h2>A escolha: index.ts</h2>
+<codigo arquivo="web/src/servicos/index.ts" de="import { criarServicosMock }" max="14"></codigo>
+<p><code>npm run dev</code> usa o mock. <code>npm run dev:api</code> liga o app com <code>VITE_USAR_MOCK=false</code> e usa o HTTP.</p>
+
+<h2>O adaptador HTTP: servicosHttp.ts</h2>
+<p>Este arquivo foi escrito no padrão do Murilo (nomes em <code>snake_case</code>, <code>for</code>, comentários curtos). Ele faz três coisas: <strong>chamar</strong> a API, <strong>converter</strong> o formato da API para o formato das telas, e o contrário.</p>
+
+<h3>1. Chamar a API</h3>
+<codigo arquivo="web/src/servicos/http/servicosHttp.ts" de="async function chamar&lt;T&gt;" ate="}"></codigo>
+<ul>
+  <li><code>fetch</code> é a função do navegador que faz um pedido HTTP.</li>
+  <li><code>credentials: "include"</code> manda o cookie da sessão junto. É assim que a API sabe quem está logado.</li>
+  <li>Se a API respondeu com erro (<code>!resposta.ok</code>), a função lança um <code>ErroDominio</code> com a mensagem que a API mandou, por exemplo "Só tem 3 disponível." Essa mensagem aparece na tela num aviso (toast).</li>
+  <li>Se nem deu para conectar (API desligada), o aviso é "Sem conexão com o servidor".</li>
+</ul>
+
+<h3>2. Converter: API → telas</h3>
+<p>A API e as telas não usam exatamente os mesmos nomes. A API diz <code>nome</code> e <code>quantidade</code>; as telas, que foram feitas antes, dizem <code>titulo</code> e <code>estoque</code>. O adaptador traduz:</p>
+<codigo arquivo="web/src/servicos/http/servicosHttp.ts" de="function para_produto(p: api_produto): Produto {" ate="}"></codigo>
+<p>Repare na tradução das categorias: na API, a comida guarda a categoria no <code>tipo</code> (<code>"DOCE"</code>), e o produto geral no <code>categoria</code> (<code>"LIVROS"</code>). As telas usam <code>tipo: "ALIMENTO" | "ITEM"</code> mais uma <code>categoria</code>.</p>
+
+<h3>O "ponto de retirada" criado a partir do produto</h3>
+<codigo arquivo="web/src/servicos/http/servicosHttp.ts" de="function ponto_do_produto" ate="}"></codigo>
+<p>As telas foram planejadas com "pontos de venda" (lugares e dias em que o vendedor fica no campus). Na nossa API, o horário e o local ficam <strong>no próprio produto</strong> (o local é o <code>ponto_venda</code> da Helo). Por isso o adaptador transforma cada produto num ponto, e assim a tela de reserva funciona sem mudanças.</p>
+
+<h3>3. Converter: telas → API</h3>
+<codigo arquivo="web/src/servicos/http/servicosHttp.ts" de="async reservar(d) {" ate="},"></codigo>
+<codigo arquivo="web/src/servicos/http/servicosHttp.ts" de="async cadastrar(d) {" ate="}," titulo="O cadastro já faz o login"></codigo>
+<p>A API não tem código de verificação por e-mail. Por isso o cadastro chama logo o <code>/entrar</code>, e a pessoa cai direto no feed. Esse detalhe foi descoberto num teste: antes, o app pedia um código que nunca chegava.</p>
+
+<div class="caixa fixar"><span class="rotulo">Para fixar (capítulos 1 a 5)</span>
+<ol>
+  <li>O que acontece na tela quando você chama <code>setAberta(true)</code>?</li>
+  <li>Por que dá para trocar os dados de exemplo pela API sem mexer nas telas?</li>
+  <li>O que o <code>credentials: "include"</code> faz no <code>fetch</code>?</li>
+</ol>
+</div>
+
+<!-- ===================================================================== -->
+<h1 id="c6"><span class="cap">Capítulo 6</span>Dados nas telas: os hooks e o React Query</h1>
+<p>Entre as telas e os serviços existe mais uma camada: <code>hooks/dados.ts</code>. As telas usam <strong>só esses hooks</strong>. Eles usam o <strong>React Query</strong>, que cuida de buscar, guardar em cache, recarregar e avisar a tela quando os dados mudam.</p>
+
+<div class="caixa conceito"><span class="rotulo">Conceito do zero: consulta e mutação</span>
+<ul>
+  <li><strong>Consulta</strong> (<code>useQuery</code>): <em>ler</em> dados. Ela devolve <code>data</code> (os dados), <code>isPending</code> (ainda carregando?) e outros campos. A tela mostra um esqueleto cinza enquanto carrega e os dados quando chegam.</li>
+  <li><strong>Mutação</strong> (<code>useMutation</code>): <em>mudar</em> algo (reservar, cancelar, criar produto). Ela tem <code>mutateAsync(...)</code> para disparar e <code>isPending</code> para mostrar o botão "carregando".</li>
+</ul>
+<p>Cada consulta tem uma <strong>chave</strong>, como <code>["reservas", "minhas"]</code>, que funciona como o "nome da gaveta" onde os dados ficam guardados.</p>
+</div>
+
+<codigo arquivo="web/src/hooks/dados.ts" de="export const chaves = {" ate="};" titulo="As chaves do cache"></codigo>
+
+<h2>Consultas</h2>
+<codigo arquivo="web/src/hooks/dados.ts" de="export const useBusca" max="2"></codigo>
+<codigo arquivo="web/src/hooks/dados.ts" de="export const useConversas" max="5" titulo="Recarregar sozinho (polling)"></codigo>
+<p><code>refetchInterval: 4000</code> faz o React Query buscar de novo a cada 4 segundos. É assim que mensagens novas e reservas novas aparecem sem a pessoa precisar recarregar a página. Não é instantâneo, mas é simples e funciona bem para o tamanho do app.</p>
+
+<h2>Mutações</h2>
+<codigo arquivo="web/src/hooks/dados.ts" de="function useAcao" ate="}" titulo="Uma mutação padrão para tudo"></codigo>
+<p>Quase toda ação do app usa o <code>useAcao</code>:</p>
+<ul>
+  <li><strong>Deu certo:</strong> <code>invalidateQueries()</code> marca todos os dados em cache como velhos, e as telas buscam de novo. Assim, depois de reservar, o estoque e a lista de reservas aparecem atualizados. Se houver mensagem de sucesso, aparece um aviso verde.</li>
+  <li><strong>Deu erro:</strong> aparece um aviso vermelho com a mensagem, a que veio da API.</li>
+</ul>
+<codigo arquivo="web/src/hooks/dados.ts" de="export const useReservar" max="5"></codigo>
+
+<!-- ===================================================================== -->
+<h1 id="c7"><span class="cap">Capítulo 7</span>As telas principais</h1>
+
+<h2 id="c7-feed">O feed (tela inicial): Inicio.tsx</h2>
+<div class="caixa autoria"><span class="rotulo">Quem fez</span><p>O feed no estilo Instagram, as categorias no topo e o scroll infinito foram pedidos e desenhados com o Murilo.</p></div>
+<p>A tela tem duas partes: uma <strong>fileira de categorias</strong> no topo, que filtra o feed na própria tela, e o <strong>feed</strong> de posts com foto grande e a legenda do vendedor.</p>
+
+<codigo arquivo="web/src/paginas/Inicio.tsx" de="const CATEGORIAS = [" ate="];" titulo="As categorias: comidas primeiro, depois os desapegos"></codigo>
+<p>O <code>...</code> (espalhar) junta as duas listas numa só. <code>Object.values(CategoriaAlimento)</code> pega todas as categorias de comida (<code>DOCE</code>, <code>SALGADO</code>…), e o <code>.map</code> transforma cada uma num objeto com o nome e o emoji.</p>
+
+<codigo arquivo="web/src/paginas/Inicio.tsx" de="const [params, setParams] = useSearchParams();" max="5" titulo="A categoria fica no endereço"></codigo>
+<p>A categoria escolhida fica no endereço: <code>/?cat=DOCE</code>. Por isso, quando a pessoa abre um produto e volta, o filtro continua lá. O <code>useBusca</code> pede ao serviço só os produtos daquela categoria.</p>
+
+<h3>O scroll infinito</h3>
+<codigo arquivo="web/src/paginas/Inicio.tsx" de="// scroll infinito" ate="}, [feed.length, visiveis]);"></codigo>
+<div class="caixa conceito"><span class="rotulo">Conceito do zero: IntersectionObserver</span><p>É um recurso do navegador que avisa quando um elemento <strong>aparece na tela</strong>. Colocamos um "sensor" invisível no fim da lista. Quando a pessoa rola até perto dele (<code>rootMargin: "600px"</code>, ou seja, um pouco antes), mostramos mais 6 posts. Quando não há mais posts, aparece "Você viu tudo por enquanto 👀".</p></div>
+
+<h3>O post</h3>
+<codigo arquivo="web/src/componentes/dominio/Cards.tsx" de="export function PostProduto" ate="}" titulo="Cards.tsx: um post do feed"></codigo>
+<p>De cima para baixo: o cabeçalho com o avatar, o nome e o status do vendedor ("Aberto agora", a partir do horário do produto), a foto (<code>aspect-[4/5]</code> é a proporção do Instagram) com o selo ("Feito hoje", "Últimas 3", "Esgotado"), o preço, o botão "Reservar" e a legenda. Legendas longas mostram 2 linhas (<code>line-clamp-2</code>) e um botão "mais", que muda o estado <code>legendaAberta</code>.</p>
+
+<h2 id="c7-produto">Produto e reserva: Produto.tsx</h2>
+<p>A página do produto mostra a foto, a descrição, o vendedor e a parte <strong>"Onde e quando retirar"</strong>: o ponto de retirada (local e horário do produto), a escolha do dia e da hora, uma observação e a quantidade. Ao tocar em "Reservar", abre uma janela de confirmação (<code>Sheet</code>) com o resumo e o total.</p>
+<codigo arquivo="web/src/paginas/Produto.tsx" de="const reservar = useReservar();" apos="function ConfirmarReserva" max="8" titulo="Confirmar a reserva"></codigo>
+<p><code>mutateAsync</code> dispara a reserva e espera a resposta. Se deu certo, fecha a janela, mostra "Reserva enviada!" e abre a tela da reserva (<code>/reservas/id</code>). Se deu errado (por exemplo, o estoque acabou nesse meio-tempo), o <code>useAcao</code> mostra o erro e a pessoa continua na página.</p>
+
+<h2 id="c7-vendedor">Área do vendedor</h2>
+<table>
+  <thead><tr><th>Tela</th><th>O que faz</th><th>Rotas da API</th></tr></thead>
+  <tbody>
+    <tr><td><code>vendedor/Painel.tsx</code></td><td>Números do dia (pendentes, aguardando retirada, vendidas hoje, recebido hoje) e as reservas para responder.</td><td><code>GET /api/minha-loja/resumo</code> e <code>…/reservas</code></td></tr>
+    <tr><td><code>vendedor/MeusProdutos.tsx</code></td><td>Lista os produtos com filtros (ativos, esgotados, pausados), muda o estoque com + e −, pausa, reativa, edita e remove.</td><td><code>…/produtos</code>, <code>…/estoque</code>, <code>…/pausar</code>, <code>…/reativar</code></td></tr>
+    <tr><td><code>vendedor/FormProduto.tsx</code></td><td>Criar e editar: foto, título, descrição, preço, estoque, horário de venda, local de retirada, categoria, "feito no dia" ou condição.</td><td><code>POST</code> / <code>PUT …/produtos</code></td></tr>
+    <tr><td><code>vendedor/ReservasRecebidas.tsx</code> e <code>ReservaDetalhe.tsx</code></td><td>Aceitar, recusar, cancelar e "Marcar como paga".</td><td><code>…/confirmar</code>, <code>…/cancelar</code>, <code>…/concluir</code></td></tr>
+  </tbody>
+</table>
+
+<h3>A foto: reduzida no próprio celular</h3>
+<codigo arquivo="web/src/utils/foto.ts" de="export async function lerFoto" ate="}"></codigo>
+<p>Antes de enviar, o app confere o tipo (JPG, PNG ou WEBP) e o tamanho (até 5 MB), <strong>diminui a foto</strong> para no máximo 1000 pixels de largura e converte para WEBP. Para isso, desenha a imagem num <code>canvas</code> (uma "tela de pintura" invisível) e pede o resultado como texto (<code>toDataURL</code>). Isso economiza os dados móveis de quem envia. A API recebe esse texto e grava o arquivo na pasta <code>uploads</code> (Guia 2).</p>
+
+<h3>Salvar o formulário</h3>
+<codigo arquivo="web/src/paginas/vendedor/FormProduto.tsx" de="const salvar = async () => {" ate="};"></codigo>
+<p>O formulário valida primeiro: título com 3 ou mais letras, foto obrigatória, preço maior que zero, descrição com 10 ou mais letras, e o fim do horário depois do início. Se houver erro, rola a tela até o primeiro campo errado. Depois monta os dados no formato do contrato (<code>DadosProduto</code>), cria ou edita, e volta para a lista.</p>
+
+<h2 id="c7-outras">Login, cadastro, chat e perfil</h2>
+<ul>
+  <li><strong>Entrar</strong> (<code>auth/Entrar.tsx</code>): e-mail e senha. Depois do login, a sessão vai para o cache (<code>chaves.sessao</code>) e a pessoa volta para onde estava. No modo demonstração aparecem as contas "Cliente" e "Vendedora", que somem no modo API.</li>
+  <li><strong>Cadastro</strong> (<code>auth/Cadastro.tsx</code>): nome, e-mail @unifesp.br, curso, campus e senha. Com a API, a pessoa entra direto:
+<codigo arquivo="web/src/paginas/auth/Cadastro.tsx" de="const { email } = await api.auth.cadastrar" max="9"></codigo></li>
+  <li><strong>Chat</strong> (<code>Conversas.tsx</code> e <code>Chat.tsx</code>): a lista de conversas e a conversa em si, com respostas rápidas ("Oi! Ainda está disponível?"). Atualiza a cada 2–4 segundos (polling). A bolinha vermelha nas abas mostra as não lidas.</li>
+  <li><strong>Perfil</strong> (<code>Perfil.tsx</code> e <code>EditarPerfil.tsx</code>): dados da conta, atalhos e "Sair". Na edição dá para trocar nome, curso, campus, telefone e foto.</li>
+</ul>
+
+<div class="caixa fixar"><span class="rotulo">Para fixar (capítulos 6 e 7)</span>
+<ol start="4">
+  <li>Depois de reservar, por que o estoque na tela já aparece atualizado?</li>
+  <li>Como as mensagens novas do chat aparecem sem recarregar a página?</li>
+  <li>Por que a categoria do feed fica no endereço (<code>?cat=DOCE</code>)?</li>
+  <li>Por que o app diminui a foto antes de enviar?</li>
+</ol>
+</div>
+
+<!-- ===================================================================== -->
+<h1 id="c8"><span class="cap">Capítulo 8</span>O caminho de um toque: "Confirmar reserva"</h1>
+<p>Juntando tudo, eis o que acontece, em ordem, quando a Bia toca em "Confirmar reserva" com o app no modo API:</p>
+<ol class="passos">
+  <li><strong>Componente:</strong> o botão do <code>ConfirmarReserva</code> chama <code>confirmar()</code>, que chama <code>reservar.mutateAsync({ produtoId, quantidade, horario, observacao, … })</code>. O botão passa a mostrar "carregando" (<code>isPending</code>).</li>
+  <li><strong>Hook:</strong> <code>useReservar</code> é um <code>useAcao(api.reservas.reservar)</code>.</li>
+  <li><strong>Serviço:</strong> como o modo é API, <code>api</code> é o <code>servicosHttp</code>. O <code>reservar(d)</code> monta o corpo no formato da API e chama <code>chamar("POST", "/reservas", …)</code>.</li>
+  <li><strong>fetch:</strong> o navegador faz <code>POST /api/reservas</code> para o endereço do Vite, levando o cookie da sessão.</li>
+  <li><strong>Proxy:</strong> o Vite repassa para <code>localhost:3000</code>.</li>
+  <li><strong>API</strong> (Guia 2): <code>exigir_login</code> identifica a Bia, a rota valida, <code>usuario.reserva()</code> cria a transação e tira do estoque, e <code>salvar()</code> grava no banco. Resposta: <code>201</code> com a reserva em JSON.</li>
+  <li><strong>Serviço de novo:</strong> <code>para_reserva()</code> converte o JSON da API no formato da tela (<code>ReservaDetalhada</code>).</li>
+  <li><strong>Hook de novo:</strong> o <code>onSuccess</code> do <code>useAcao</code> marca o cache como velho, e a página do produto, a lista de reservas e o feed buscam de novo.</li>
+  <li><strong>Componente de novo:</strong> o <code>await</code> termina, a janela fecha, aparece "Reserva enviada!" e o app navega para <code>/reservas/id</code>, que mostra "Aguardando confirmação".</li>
+</ol>
+<p>Se algo der errado no passo 6, por exemplo "Só tem 1 disponível.", a API responde 409 com essa mensagem. O <code>chamar</code> lança um <code>ErroDominio</code>, o <code>useAcao</code> mostra o aviso vermelho e a pessoa continua na página do produto.</p>
+
+<!-- ===================================================================== -->
+<h1 id="c9"><span class="cap">Capítulo 9</span>Como acrescentar uma tela ou um campo</h1>
+<h2>Uma tela nova</h2>
+<ol class="passos">
+  <li>Crie o arquivo em <code>src/paginas/</code>, por exemplo <code>MinhaTela.tsx</code>, com <code>export default function MinhaTela() { return &lt;div&gt;…&lt;/div&gt;; }</code>.</li>
+  <li>No <code>App.tsx</code>, acrescente <code>const MinhaTela = lazy(() => import("./paginas/MinhaTela"));</code> e uma <code>&lt;Route path="minha-tela" element={&lt;MinhaTela /&gt;} /&gt;</code> dentro das rotas protegidas.</li>
+  <li>Para buscar dados, use (ou crie) um hook em <code>hooks/dados.ts</code>. Não chame o <code>fetch</code> direto na tela.</li>
+</ol>
+
+<h2>Um campo novo em um produto (do banco até a tela)</h2>
+<ol class="passos">
+  <li><strong>classes.ts:</strong> o atributo na classe, a coluna no <code>atualizar_tabela_produtos</code> e o campo no <code>salvar</code>/<code>carregar</code> do repositório e no <code>carregar_mercado</code> (Guia 2).</li>
+  <li><strong>main.ts:</strong> ler e validar no <code>ler_dados_produto</code>, gravar nas rotas de criar e editar, e devolver no <code>produto_json</code>.</li>
+  <li><strong>teste_api.ts:</strong> um <code>confere</code> para o campo novo.</li>
+  <li><strong>web/src/dominio/tipos.ts:</strong> o campo no tipo <code>Produto</code>.</li>
+  <li><strong>servicosHttp.ts:</strong> no <code>api_produto</code>, no <code>para_produto</code> (API → tela) e no <code>corpo_do_produto</code> (tela → API).</li>
+  <li><strong>A tela:</strong> o campo no formulário (<code>FormProduto.tsx</code>) e onde ele aparece (por exemplo, <code>PostProduto</code>).</li>
+  <li>Rode <code>deno task check</code>, <code>deno task teste</code> e <code>npm run typecheck</code>.</li>
+</ol>
+<div class="caixa dica"><span class="rotulo">Exemplo real</span><p>Foi exatamente esse caminho que o "local de retirada" (<code>ponto_venda</code>, da Helo) percorreu para aparecer no app como "Aberto · Bloco C".</p></div>
+
+<!-- ===================================================================== -->
+<h1 id="respostas"><span class="cap">Fim</span>Respostas do "Para fixar"</h1>
+<ol class="respostas">
+  <li>O React desenha o componente de novo, agora com <code>aberta = true</code>. A legenda aparece inteira sem ninguém mexer na tela "à mão".</li>
+  <li>Porque as telas só conhecem o <strong>contrato</strong> (as interfaces em <code>contratos.ts</code>). O mock e o HTTP cumprem o mesmo contrato (polimorfismo), e o <code>index.ts</code> escolhe qual usar.</li>
+  <li>Faz o navegador mandar o cookie da sessão junto com o pedido. Sem isso, a API não saberia quem está logado.</li>
+  <li>Porque o <code>useAcao</code>, ao dar certo, chama <code>invalidateQueries()</code>: os dados em cache ficam "velhos" e as telas buscam de novo.</li>
+  <li>Por <strong>polling</strong>: o <code>refetchInterval</code> faz o React Query buscar as conversas de novo a cada poucos segundos.</li>
+  <li>Para o filtro sobreviver a navegar e voltar, e para dar para compartilhar o link já filtrado.</li>
+  <li>Para gastar menos internet do celular e deixar o feed mais leve: uma foto de câmera tem vários MB, e a reduzida tem poucos KB.</li>
+</ol>
+
+</body>
+</html>
