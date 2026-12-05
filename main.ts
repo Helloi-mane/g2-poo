@@ -11,6 +11,8 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"; //pra gr
 import { conversa, mensagem } from "./chat.ts"; //chat da Ellen
 import { sqliteChatRepositorio } from "./chatRepositorio.ts";
 
+import { VendedorService } from "./vendedorservice.ts"; //serviço do vendedor da Helo
+
 import { carregar_mercado, comida, geral, usuario, produto, transacao, salvar_mercado_sqlite, sqliteBanco, horario, sqliteUsuarioRepositorio, sqliteProdutosRepositorio, sqliteTransacaoRepositorio } from "./classes.ts" //chamando as classes do outro arquivo
 
 const banco =  new sqliteBanco("unifood.db")
@@ -24,6 +26,9 @@ const mercado = carregar_mercado(repo_usuarios, repo_produtos, repo_transacoes);
 
 //atalho pra gravar o mercado inteiro de volta no banco (chamar sempre que mudar alguma coisa)
 const salvar = () => salvar_mercado_sqlite(mercado, banco, repo_usuarios, repo_produtos, repo_transacoes);
+
+//serviço da Helo usando o NOSSO mercado. o segundo parâmetro é o "gancho" dela: roda depois de cada alteração
+const servico_vendedor = new VendedorService(mercado, salvar);
 
 //chat da Ellen: o repositório dela monta as conversas usando os usuários e produtos do NOSSO mercado
 //(assim a API tem uma cópia só dos dados, em vez de o chat ter um mercado separado)
@@ -106,6 +111,8 @@ function produto_json(prod: produto) {
         criadoEm: data_texto(prod.criado_em),
         condicao: prod instanceof geral ? prod.condicao : null, //só produto geral
         feitoNoDia: prod instanceof comida ? prod.feito_no_dia : false, //só comida
+        pausado: prod.pausado, //da Helo
+        pontoVenda: prod.ponto_venda, //da Helo: onde retirar
         disponivelAgora: prod.esta_disponivel(horario_agora()), //tem estoque e está dentro do horário agora
         vendedor: { id: prod.vendedor.id_user, nome: prod.vendedor.nome, fotoUrl: prod.vendedor.foto_url ?? null },
     };
@@ -175,6 +182,7 @@ interface dados_produto {
     foto?: string | null; //data URL de uma foto nova, o endereço da foto que já tinha, ou null pra tirar a foto
     condicao: string; //NOVO ou USADO (só produto geral)
     feito_no_dia: boolean; //só comida
+    ponto_venda?: string; //da Helo: onde retirar (undefined = não mexe)
 }
 
 //a foto chega do frontend como texto: "data:image/webp;base64,AAAA..." (o app já diminui a foto no celular)
@@ -245,7 +253,8 @@ function ler_dados_produto(corpo: { [campo: string]: unknown } | undefined): str
         descricao,
         foto,
         condicao,
-        feitoNoDia
+        feitoNoDia,
+        pontoVenda
     } = corpo ?? {};
 
     const inicio = ler_hora(horaInicio);
@@ -288,6 +297,9 @@ function ler_dados_produto(corpo: { [campo: string]: unknown } | undefined): str
     if(feitoNoDia !== undefined && typeof feitoNoDia !== "boolean")
         return "feitoNoDia precisa ser true ou false.";
 
+    if(pontoVenda !== undefined && (typeof pontoVenda !== "string" || pontoVenda.length > 100))
+        return "O ponto de venda precisa ser um texto de até 100 caracteres.";
+
     return {
         nome: nome.trim(),
         preco: preco,
@@ -300,6 +312,7 @@ function ler_dados_produto(corpo: { [campo: string]: unknown } | undefined): str
         foto: foto as string | null | undefined,
         condicao: condicao === "NOVO" ? "NOVO" : "USADO",
         feito_no_dia: feitoNoDia === true,
+        ponto_venda: typeof pontoVenda === "string" ? (pontoVenda.trim() || "A combinar") : undefined,
     };
 }
 
@@ -646,6 +659,9 @@ app.post("/api/minha-loja/produtos", exigir_login, (req, res) => {
     if(novo_produto instanceof comida)
         novo_produto.feito_no_dia = dados.feito_no_dia;
 
+    if(dados.ponto_venda !== undefined)
+        novo_produto.ponto_venda = dados.ponto_venda;
+
     mercado.produtos.push(novo_produto); //o criar_produto só cria, quem guarda no mercado é a rota
     salvar(); //grava no banco
 
@@ -736,6 +752,9 @@ app.put("/api/minha-loja/produtos/:id", exigir_login, (req, res) => {
     if(prod instanceof comida)
         prod.feito_no_dia = dados.feito_no_dia;
 
+    if(dados.ponto_venda !== undefined)
+        prod.ponto_venda = dados.ponto_venda;
+
     //foto: se veio uma nova, grava e apaga a antiga
     const foto = ler_foto(dados.foto, prod.foto_url);
 
@@ -748,6 +767,53 @@ app.put("/api/minha-loja/produtos/:id", exigir_login, (req, res) => {
     }
 
     salvar();
+
+    res.json(produto_json(prod));
+})
+
+//rotas pra pausar e reativar um anúncio (só o dono)
+//quem faz a troca é o alternarPausa do serviço da Helo, que já tem a regra: não reativa anúncio com estoque zerado
+
+app.post("/api/minha-loja/produtos/:id/pausar", exigir_login, (req, res) => {
+
+    const eu: usuario = res.locals.usuario;
+    const prod = achar_produto(String(req.params.id));
+
+    if(!prod)
+        return res.status(404).json({ erro: { codigo: "NAO_ENCONTRADO", mensagem: "Produto não encontrado." } });
+
+    if(prod.vendedor !== eu)
+        return res.status(403).json({ erro: { codigo: "SEM_PERMISSAO", mensagem: "Esse produto não é seu." } });
+
+    if(prod.pausado)
+        return res.status(409).json({ erro: { codigo: "JA_PAUSADO", mensagem: "Esse anúncio já está pausado." } });
+
+    const resultado = servico_vendedor.alternarPausa(eu, prod); //o serviço da Helo já salva no banco (gancho)
+
+    if(!resultado.sucesso)
+        return res.status(409).json({ erro: { codigo: "PAUSA_RECUSADA", mensagem: resultado.mensagem } });
+
+    res.json(produto_json(prod));
+})
+
+app.post("/api/minha-loja/produtos/:id/reativar", exigir_login, (req, res) => {
+
+    const eu: usuario = res.locals.usuario;
+    const prod = achar_produto(String(req.params.id));
+
+    if(!prod)
+        return res.status(404).json({ erro: { codigo: "NAO_ENCONTRADO", mensagem: "Produto não encontrado." } });
+
+    if(prod.vendedor !== eu)
+        return res.status(403).json({ erro: { codigo: "SEM_PERMISSAO", mensagem: "Esse produto não é seu." } });
+
+    if(!prod.pausado)
+        return res.status(409).json({ erro: { codigo: "NAO_PAUSADO", mensagem: "Esse anúncio já está ativo." } });
+
+    const resultado = servico_vendedor.alternarPausa(eu, prod);
+
+    if(!resultado.sucesso) //ex.: estoque zerado (regra da Helo)
+        return res.status(409).json({ erro: { codigo: "REATIVACAO_RECUSADA", mensagem: resultado.mensagem } });
 
     res.json(produto_json(prod));
 })
@@ -856,6 +922,9 @@ app.post("/api/reservas", exigir_login, (req, res) => {
 
     if(prod.vendedor === eu)
         return res.status(400).json({ erro: { codigo: "PRODUTO_PROPRIO", mensagem: "Você não pode reservar o seu próprio produto." } });
+
+    if(prod.pausado)
+        return res.status(409).json({ erro: { codigo: "PRODUTO_PAUSADO", mensagem: "Esse anúncio está pausado pelo vendedor." } });
 
     if(prod.quantidade < quantidade)
         return res.status(409).json({ erro: { codigo: "ESTOQUE_INSUFICIENTE", mensagem: `Só tem ${prod.quantidade} disponível.` } });
@@ -1021,7 +1090,7 @@ app.get("/api/vendedores/:id/produtos", (req, res) => {
 
     for(const prod of mercado.produtos) {
 
-        if(prod.vendedor === vendedor)
+        if(prod.vendedor === vendedor && !prod.pausado) //pausado não aparece pros outros
             produtos_do_vendedor.push(produto_json(prod));
     }
 
@@ -1091,7 +1160,8 @@ app.get("/api/minha-loja/resumo", exigir_login, (req, res) => {
     const agora = horario_agora();
 
     let total_produtos = 0;
-    let produtos_ativos = 0; //com estoque
+    let produtos_ativos = 0; //com estoque e não pausado
+    let produtos_pausados = 0;
     let produtos_esgotados = 0; //estoque 0
     let disponiveis_agora = 0; //com estoque e dentro do horário
 
@@ -1102,7 +1172,9 @@ app.get("/api/minha-loja/resumo", exigir_login, (req, res) => {
 
         total_produtos++;
 
-        if(prod.quantidade > 0)
+        if(prod.pausado)
+            produtos_pausados++;
+        else if(prod.quantidade > 0)
             produtos_ativos++;
         else
             produtos_esgotados++;
@@ -1135,6 +1207,7 @@ app.get("/api/minha-loja/resumo", exigir_login, (req, res) => {
     res.json({
         totalProdutos: total_produtos,
         produtosAtivos: produtos_ativos,
+        produtosPausados: produtos_pausados,
         produtosEsgotados: produtos_esgotados,
         produtosDisponiveisAgora: disponiveis_agora,
         reservasPendentes: reservas_pendentes,
@@ -1210,6 +1283,9 @@ app.get("/api/produtos", (req, res) => {
             continue;
 
         if(preco_max !== undefined && prod.preco > preco_max)
+            continue;
+
+        if(prod.pausado) //anúncio pausado não aparece na busca (o dono vê em /minha-loja/produtos)
             continue;
 
         if(vendedor_id && prod.vendedor.id_user !== vendedor_id)

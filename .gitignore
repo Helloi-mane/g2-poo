@@ -7,3 +7,4 @@ dev-dist/
 *.tsbuildinfo
 
 uploads/
+dados_*.json
