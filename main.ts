@@ -6,6 +6,9 @@ import express, { type Request, type Response, type NextFunction } from "express
 
 import crypto from "node:crypto"; //pra gerar o token aleatório da sessão
 
+import { conversa, mensagem } from "./chat.ts"; //chat da Ellen
+import { sqliteChatRepositorio } from "./chatRepositorio.ts";
+
 import { carregar_mercado, comida, usuario, produto, transacao, salvar_mercado_sqlite, sqliteBanco, horario, sqliteUsuarioRepositorio, sqliteProdutosRepositorio, sqliteTransacaoRepositorio } from "./classes.ts" //chamando as classes do outro arquivo
 
 const banco =  new sqliteBanco("unifood.db")
@@ -19,6 +22,25 @@ const mercado = carregar_mercado(repo_usuarios, repo_produtos, repo_transacoes);
 
 //atalho pra gravar o mercado inteiro de volta no banco (chamar sempre que mudar alguma coisa)
 const salvar = () => salvar_mercado_sqlite(mercado, banco, repo_usuarios, repo_produtos, repo_transacoes);
+
+//chat da Ellen: o repositório dela monta as conversas usando os usuários e produtos do NOSSO mercado
+//(assim a API tem uma cópia só dos dados, em vez de o chat ter um mercado separado)
+const repo_chat = new sqliteChatRepositorio(banco);
+const conversas = repo_chat.carregar(mercado);
+
+//grava as conversas e mensagens. o repositório apaga e regrava tudo, então faço dentro de uma transação (igual a Ellen faz)
+function salvar_chat() {
+
+    banco.db.exec("BEGIN TRANSACTION");
+
+    try {
+        repo_chat.salvar(conversas);
+        banco.db.exec("COMMIT");
+    } catch(e) {
+        banco.db.exec("ROLLBACK");
+        throw e;
+    }
+}
 
 // horario(9, 5) -> "09:05" (padStart completa com zero à esquerda até ter 2 dígitos)
 function hora_texto(h: horario): string {
@@ -184,47 +206,74 @@ function achar_produto(id: string): produto | undefined {
     return undefined;
 }
 
-//status da reserva calculado a partir das duas confirmações da transação
-//(o classes.ts não guarda status: quando os dois confirmam, a transação é finalizada e sai das listas)
+//status da reserva pro frontend, a partir do status que a Ellen colocou na transação (pendente, concluida ou cancelada)
+//a pendente se divide em duas: PENDENTE (esperando o vendedor aceitar) e CONFIRMADA (vendedor aceitou, falta pagar)
 function status_reserva(t: transacao): string {
 
-    if(t.confirmacao_vendedor && t.confirmacao_comprador)
+    if(t.status === "concluida")
         return "CONCLUIDA";
 
-    if(t.confirmacao_vendedor)
-        return "CONFIRMADA"; //vendedor aceitou, falta o cliente retirar
+    if(t.status === "cancelada")
+        return "CANCELADA";
 
-    return "PENDENTE"; //esperando o vendedor aceitar
+    if(t.confirmacao_vendedor)
+        return "CONFIRMADA";
+
+    return "PENDENTE";
+}
+
+//data em milissegundos -> texto no formato que o javascript do frontend entende (ou null se não tiver)
+function data_texto(ms: number | undefined): string | null {
+
+    if(ms === undefined)
+        return null;
+
+    return new Date(ms).toISOString();
 }
 
 //o que pode ir pro frontend de uma reserva (do cliente e do vendedor vai só id e nome)
-function reserva_json(t: transacao, status: string = status_reserva(t)) {
+function reserva_json(t: transacao) {
     return {
         id: t.id_transaction,
+        idPedido: t.id_pedido, //reservas feitas juntas têm o mesmo pedido
         produto: produto_json(t.produto),
         quantidade: t.quantidade,
-        precoUnitario: t.produto.preco,
-        total: t.produto.preco * t.quantidade,
-        status: status,
-        expiraEm: new Date(t.expira_em).toISOString(), //data no formato que o javascript do frontend entende
+        precoUnitario: t.preco_unitario, //preço na hora da reserva (se o vendedor mudar depois, aqui não muda)
+        total: t.preco_unitario * t.quantidade,
+        status: status_reserva(t),
+        criadaEm: data_texto(t.data_criacao),
+        expiraEm: data_texto(t.expira_em),
+        finalizadaEm: data_texto(t.data_finalizacao), //quando foi concluída ou cancelada
         cliente: { id: t.comprador.id_user, nome: t.comprador.nome },
         vendedor: { id: t.vendedor.id_user, nome: t.vendedor.nome },
     };
+}
+
+//todas as reservas do mercado, da mais nova pra mais antiga
+//o histórico de cada vendedor (da Ellen) guarda as pendentes, as concluídas e as canceladas
+function todas_as_reservas(): transacao[] {
+
+    const todas: transacao[] = [];
+
+    for(const user of mercado.usuarios) {
+
+        for(const t of user.historico_transacoes) {
+            todas.push(t);
+        }
+    }
+
+    todas.sort((a, b) => b.data_criacao - a.data_criacao); //mais nova primeiro
+
+    return todas;
 }
 
 //acha uma reserva pelo id, mas só entre as reservas em que o usuário participa (como cliente ou como vendedor)
 //assim ninguém consegue ver ou mexer na reserva dos outros
 function achar_reserva(eu: usuario, id: string): transacao | undefined {
 
-    for(const t of eu.transacoes_cliente) {
+    for(const t of todas_as_reservas()) {
 
-        if(t.id_transaction === id)
-            return t;
-    }
-
-    for(const t of eu.transacoes_vendedor) {
-
-        if(t.id_transaction === id)
+        if(t.id_transaction === id && (t.comprador === eu || t.vendedor === eu))
             return t;
     }
 
@@ -266,6 +315,43 @@ function ler_query(valor: unknown): string | undefined {
         return valor.trim();
 
     return undefined;
+}
+
+//o que pode ir pro frontend de uma mensagem do chat
+function mensagem_json(m: mensagem) {
+    return {
+        id: m.id_mensagem,
+        autorId: m.autor.id_user,
+        texto: m.texto,
+        enviadaEm: data_texto(m.enviada_em),
+        lida: m.lida,
+    };
+}
+
+//resumo de uma conversa pra lista de conversas (com quem é, sobre qual produto, última mensagem e quantas não li)
+function conversa_json(c: conversa, eu: usuario) {
+
+    const outro = c.outro_participante(eu);
+    const ultima = c.ultima_mensagem();
+
+    return {
+        id: c.id_conversa,
+        outro: outro ? { id: outro.id_user, nome: outro.nome } : null,
+        produto: c.produto ? produto_json(c.produto) : null, //null quando a conversa não é sobre um produto
+        ultimaMensagem: ultima ? mensagem_json(ultima) : null,
+        naoLidas: c.nao_lidas(eu),
+    };
+}
+
+//acha uma conversa pelo id, mas só se o usuário participa dela
+function achar_conversa(eu: usuario, id: string): conversa | undefined {
+
+    const c = conversas.buscar_conversa(id);
+
+    if(!c || !c.participa(eu))
+        return undefined;
+
+    return c;
 }
 
 const app = express();
@@ -522,12 +608,18 @@ app.delete("/api/minha-loja/produtos/:id", exigir_login, (req, res) => {
     if(prod.vendedor !== eu)
         return res.status(403).json({ erro: { codigo: "SEM_PERMISSAO", mensagem: "Esse produto não é seu." } });
 
-    //se alguém reservou esse produto, apagar deixaria a reserva apontando pra um produto que não existe
+    //se esse produto já apareceu em alguma reserva, apagar deixaria a reserva apontando pra um produto que não existe
     //(e o banco nem deixaria salvar, porque a tabela transacoes aponta pra tabela produtos)
-    for(const t of eu.transacoes_vendedor) {
+    //agora o histórico guarda as concluídas e canceladas também, então elas contam
+    for(const t of eu.historico_transacoes) {
 
-        if(t.produto === prod)
+        if(t.produto !== prod)
+            continue;
+
+        if(t.status === "pendente")
             return res.status(409).json({ erro: { codigo: "TEM_RESERVAS", mensagem: "Esse produto tem reservas em andamento. Resolva as reservas antes de remover." } });
+
+        return res.status(409).json({ erro: { codigo: "TEM_HISTORICO", mensagem: "Esse produto já tem vendas no histórico e não pode ser apagado. Zere o estoque pra ele sair do feed." } });
     }
 
     //tiro o produto da lista do mercado
@@ -618,8 +710,11 @@ app.get("/api/reservas", exigir_login, (req, res) => {
 
     const minhas_reservas = [];
 
-    for(const t of eu.transacoes_cliente) {
-        minhas_reservas.push(reserva_json(t));
+    //com o histórico, aparecem também as concluídas e canceladas (o frontend separa pelo status)
+    for(const t of todas_as_reservas()) {
+
+        if(t.comprador === eu)
+            minhas_reservas.push(reserva_json(t));
     }
 
     res.json(minhas_reservas);
@@ -633,8 +728,10 @@ app.get("/api/minha-loja/reservas", exigir_login, (req, res) => {
 
     const reservas_recebidas = [];
 
-    for(const t of eu.transacoes_vendedor) {
-        reservas_recebidas.push(reserva_json(t));
+    for(const t of todas_as_reservas()) {
+
+        if(t.vendedor === eu)
+            reservas_recebidas.push(reserva_json(t));
     }
 
     res.json(reservas_recebidas);
@@ -652,6 +749,9 @@ app.post("/api/reservas/:id/confirmar", exigir_login, (req, res) => {
 
     if(t.vendedor !== eu)
         return res.status(403).json({ erro: { codigo: "SEM_PERMISSAO", mensagem: "Só o vendedor pode confirmar a reserva." } });
+
+    if(t.status !== "pendente")
+        return res.status(409).json({ erro: { codigo: "RESERVA_FINALIZADA", mensagem: "Essa reserva já foi concluída ou cancelada." } });
 
     if(t.confirmacao_vendedor)
         return res.status(409).json({ erro: { codigo: "JA_CONFIRMADA", mensagem: "Essa reserva já foi confirmada." } });
@@ -676,18 +776,20 @@ app.post("/api/reservas/:id/concluir", exigir_login, (req, res) => {
     if(t.vendedor !== eu)
         return res.status(403).json({ erro: { codigo: "SEM_PERMISSAO", mensagem: "Só o vendedor pode marcar a reserva como paga." } });
 
-    //o marcar_como_paga finaliza a venda: conta a compra/venda e tira a transação das listas
+    if(t.status !== "pendente")
+        return res.status(409).json({ erro: { codigo: "RESERVA_FINALIZADA", mensagem: "Essa reserva já foi concluída ou cancelada." } });
+
+    //o marcar_como_paga finaliza a venda: conta a compra/venda, tira das listas de pendentes e marca como concluida
     //se ainda estava PENDENTE, marcar como paga já vale como aceitar
     eu.marcar_como_paga(t);
     salvar();
 
-    //a transação não existe mais nas listas, então mando o status final na mão
-    res.json(reserva_json(t, "CONCLUIDA"));
+    res.json(reserva_json(t)); //a transação continua no histórico, agora com status concluida
 })
 
 //rota pra cancelar a reserva. o estoque volta pro produto
 //o cliente pode desistir e o vendedor pode cancelar à força, em qualquer momento antes de marcar como paga
-//(PENDENTE ou CONFIRMADA: depois de paga a transação já saiu das listas, então dá 404)
+//(PENDENTE ou CONFIRMADA: depois de paga ou cancelada dá 409)
 //decisão do grupo: o cliente pode cancelar mesmo depois de confirmada, porque o aluno pode ter um imprevisto e sair da faculdade
 
 app.post("/api/reservas/:id/cancelar", exigir_login, (req, res) => {
@@ -698,10 +800,13 @@ app.post("/api/reservas/:id/cancelar", exigir_login, (req, res) => {
     if(!t)
         return res.status(404).json({ erro: { codigo: "NAO_ENCONTRADO", mensagem: "Reserva não encontrada." } });
 
-    eu.cancelar_reserva(t); //tira das listas, para o timer de expiração e devolve a quantidade pro estoque
+    if(t.status !== "pendente")
+        return res.status(409).json({ erro: { codigo: "RESERVA_FINALIZADA", mensagem: "Essa reserva já foi concluída ou cancelada." } });
+
+    eu.cancelar_reserva(t); //tira das listas, para o timer de expiração, devolve a quantidade pro estoque e marca como cancelada
     salvar();
 
-    res.json(reserva_json(t, "CANCELADA"));
+    res.json(reserva_json(t));
 })
 
 //rota pra ver uma reserva específica (tela de detalhe da reserva)
@@ -811,13 +916,23 @@ app.get("/api/minha-loja/resumo", exigir_login, (req, res) => {
 
     let reservas_pendentes = 0;
     let reservas_confirmadas = 0;
+    let vendidas_hoje = 0; //quantas unidades foram pagas hoje
+    let faturamento_hoje = 0;
 
-    for(const t of eu.transacoes_vendedor) {
+    const hoje = new Date().toDateString(); //"Sat Dec 05 2026": serve pra comparar só o dia, sem a hora
+
+    for(const t of eu.historico_transacoes) {
 
         if(status_reserva(t) === "PENDENTE")
             reservas_pendentes++;
         else if(status_reserva(t) === "CONFIRMADA")
             reservas_confirmadas++;
+
+        //vendas concluídas hoje (pelo histórico da Ellen, que guarda quando foi finalizada e o preço da época)
+        if(t.status === "concluida" && t.data_finalizacao !== undefined && new Date(t.data_finalizacao).toDateString() === hoje) {
+            vendidas_hoje += t.quantidade;
+            faturamento_hoje += t.preco_unitario * t.quantidade;
+        }
     }
 
     res.json({
@@ -827,7 +942,9 @@ app.get("/api/minha-loja/resumo", exigir_login, (req, res) => {
         produtosDisponiveisAgora: disponiveis_agora,
         reservasPendentes: reservas_pendentes,
         reservasConfirmadas: reservas_confirmadas,
-        vendasTotais: eu.numero_de_vendas, //vendas do dia e faturamento precisam do histórico de transações (ainda não existe)
+        vendidasHoje: vendidas_hoje,
+        faturamentoHoje: faturamento_hoje,
+        vendasTotais: eu.numero_de_vendas,
     });
 })
 
@@ -922,6 +1039,166 @@ app.get("/api/produtos", (req, res) => {
     }
 
     res.json(resultado);
+})
+
+//rota das minhas conversas (da mais recente pra mais antiga)
+
+app.get("/api/conversas", exigir_login, (req, res) => {
+
+    const eu: usuario = res.locals.usuario;
+
+    const minhas_conversas = [];
+
+    for(const c of conversas.conversas_do_usuario(eu)) {
+        minhas_conversas.push(conversa_json(c, eu));
+    }
+
+    res.json(minhas_conversas);
+})
+
+//rota do número de mensagens não lidas (pra bolinha vermelha no ícone do chat)
+
+app.get("/api/conversas/nao-lidas", exigir_login, (req, res) => {
+
+    const eu: usuario = res.locals.usuario;
+
+    res.json({ total: conversas.total_nao_lidas(eu) });
+})
+
+//rota pra abrir uma conversa com outro usuário (ou reaproveitar a que já existe)
+//{ "produtoId": "..." } -> conversa com o vendedor sobre o produto
+//{ "outroId": "..." } -> conversa com um usuário, sem produto
+
+app.post("/api/conversas", exigir_login, (req, res) => {
+
+    const eu: usuario = res.locals.usuario;
+
+    const {
+        outroId,
+        produtoId
+    } = req.body ?? {};
+
+    let c: conversa;
+
+    //as regras (não conversar consigo mesmo, conversa de produto ter o vendedor) ficam nas classes da Ellen, que lançam erro
+    try {
+
+        if(typeof produtoId === "string") {
+
+            const prod = achar_produto(produtoId);
+
+            if(!prod)
+                return res.status(404).json({ erro: { codigo: "NAO_ENCONTRADO", mensagem: "Produto não encontrado." } });
+
+            c = conversas.conversar_com_vendedor(eu, prod);
+
+        } else if(typeof outroId === "string") {
+
+            const outro = achar_usuario(outroId);
+
+            if(!outro)
+                return res.status(404).json({ erro: { codigo: "NAO_ENCONTRADO", mensagem: "Usuário não encontrado." } });
+
+            c = conversas.abrir_conversa(eu, outro);
+
+        } else {
+            return res.status(400).json({ erro: { codigo: "DADOS_INVALIDOS", mensagem: "Informe produtoId ou outroId." } });
+        }
+
+    } catch(e) {
+        return res.status(400).json({ erro: { codigo: "CONVERSA_INVALIDA", mensagem: (e as Error).message } });
+    }
+
+    salvar_chat();
+
+    res.status(201).json(conversa_json(c, eu));
+})
+
+//rota pra abrir uma conversa e ler as mensagens (ler marca como lidas as mensagens do outro)
+
+app.get("/api/conversas/:id", exigir_login, (req, res) => {
+
+    const eu: usuario = res.locals.usuario;
+    const c = achar_conversa(eu, String(req.params.id));
+
+    if(!c)
+        return res.status(404).json({ erro: { codigo: "NAO_ENCONTRADO", mensagem: "Conversa não encontrada." } });
+
+    const lista_mensagens = [];
+
+    for(const m of c.ler(eu)) { //o ler da Ellen já marca como lidas
+        lista_mensagens.push(mensagem_json(m));
+    }
+
+    salvar_chat(); //grava que as mensagens foram lidas
+
+    res.json({
+        ...conversa_json(c, eu), //... copia todos os campos do resumo
+        mensagens: lista_mensagens,
+    });
+})
+
+//rota pra enviar mensagem
+
+app.post("/api/conversas/:id/mensagens", exigir_login, (req, res) => {
+
+    const eu: usuario = res.locals.usuario;
+    const c = achar_conversa(eu, String(req.params.id));
+
+    if(!c)
+        return res.status(404).json({ erro: { codigo: "NAO_ENCONTRADO", mensagem: "Conversa não encontrada." } });
+
+    const { texto } = req.body ?? {};
+
+    if(typeof texto !== "string")
+        return res.status(400).json({ erro: { codigo: "DADOS_INVALIDOS", mensagem: "Informe o texto da mensagem." } });
+
+    let nova: mensagem;
+
+    //a classe conversa confere se a mensagem não está vazia nem grande demais
+    try {
+        nova = c.enviar(eu, texto);
+    } catch(e) {
+        return res.status(400).json({ erro: { codigo: "MENSAGEM_INVALIDA", mensagem: (e as Error).message } });
+    }
+
+    salvar_chat();
+
+    res.status(201).json(mensagem_json(nova));
+})
+
+//rota pra marcar a conversa como lida sem precisar baixar as mensagens de novo
+
+app.post("/api/conversas/:id/lidas", exigir_login, (req, res) => {
+
+    const eu: usuario = res.locals.usuario;
+    const c = achar_conversa(eu, String(req.params.id));
+
+    if(!c)
+        return res.status(404).json({ erro: { codigo: "NAO_ENCONTRADO", mensagem: "Conversa não encontrada." } });
+
+    c.marcar_como_lidas(eu);
+    salvar_chat();
+
+    res.status(204).end();
+})
+
+//estes dois ficam DEPOIS de todas as rotas: o express só chega neles se nenhuma rota respondeu
+
+//rota que não existe: responde em JSON em vez da página HTML padrão do express
+app.use((req, res) => {
+    res.status(404).json({ erro: { codigo: "ROTA_INEXISTENTE", mensagem: "Rota não encontrada." } });
+})
+
+//erro inesperado (ou JSON mal escrito no corpo): o express chama a função que tem 4 parâmetros
+app.use((e: unknown, req: Request, res: Response, next: NextFunction) => {
+
+    //o express.json() avisa assim quando o corpo não é um JSON válido
+    if((e as { type?: string }).type === "entity.parse.failed")
+        return res.status(400).json({ erro: { codigo: "JSON_INVALIDO", mensagem: "O corpo da requisição não é um JSON válido." } });
+
+    console.error(e); //mostra no terminal pra gente conseguir achar o problema
+    res.status(500).json({ erro: { codigo: "ERRO_INTERNO", mensagem: "Erro interno no servidor." } });
 })
 
 app.listen(3000, () => console.log("api está rodando em localhost:3000")); //vai escutar na porta 3000
