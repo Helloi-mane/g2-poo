@@ -34,6 +34,8 @@ interface Estado {
   feitoNoDia: boolean;
   alergenicos: string[];
   condicao: CondicaoItem;
+  horaInicio: string;
+  horaFim: string;
 }
 
 const VAZIO: Estado = {
@@ -47,9 +49,11 @@ const VAZIO: Estado = {
   feitoNoDia: true,
   alergenicos: [],
   condicao: CondicaoItem.USADO,
+  horaInicio: "08:00",
+  horaFim: "18:00",
 };
 
-type Erros = Partial<Record<"titulo" | "fotoUrl" | "preco" | "descricao", string>>;
+type Erros = Partial<Record<"titulo" | "fotoUrl" | "preco" | "descricao" | "horario", string>>;
 
 function validar(e: Estado): Erros {
   const erros: Erros = {};
@@ -58,6 +62,8 @@ function validar(e: Estado): Erros {
   const preco = Number(e.preco.replace(",", "."));
   if (!(preco > 0)) erros.preco = "O preço precisa ser maior que zero";
   if (e.descricao.trim().length < 10) erros.descricao = "Descreva em pelo menos 10 caracteres";
+  // "HH:MM" compara certo como texto
+  if (!e.horaInicio || !e.horaFim || e.horaFim <= e.horaInicio) erros.horario = "O fim precisa ser depois do início";
   return erros;
 }
 
@@ -87,6 +93,8 @@ export default function FormProduto() {
       feitoNoDia: existente.tipo === TipoProduto.ALIMENTO ? existente.feitoNoDia : true,
       alergenicos: existente.tipo === TipoProduto.ALIMENTO ? (existente.alergenicos ?? []) : [],
       condicao: existente.tipo === TipoProduto.ITEM ? existente.condicao : CondicaoItem.USADO,
+      horaInicio: existente.horaInicio ?? VAZIO.horaInicio,
+      horaFim: existente.horaFim ?? VAZIO.horaFim,
     });
   }, [existente]);
 
@@ -118,6 +126,8 @@ export default function FormProduto() {
       fotoUrl: e.fotoUrl,
       preco: Math.round(Number(e.preco.replace(",", ".")) * 100) / 100,
       estoque: e.estoque,
+      horaInicio: e.horaInicio,
+      horaFim: e.horaFim,
     };
     const dados: DadosProduto =
       e.tipo === TipoProduto.ALIMENTO
@@ -189,6 +199,14 @@ export default function FormProduto() {
               <Stepper valor={e.estoque} min={0} max={999} onChange={(v) => mudar("estoque", v)} rotulo="Estoque" />
             </div>
           </div>
+
+          <Grupo titulo="Horário de venda">
+            <div className="grid grid-cols-2 gap-4">
+              <Campo rotulo="Das" type="time" value={e.horaInicio} erro={erros.horario} onChange={(x) => mudar("horaInicio", x.target.value)} />
+              <Campo rotulo="Até" type="time" value={e.horaFim} onChange={(x) => mudar("horaFim", x.target.value)} />
+            </div>
+            <p className="mt-1.5 text-[13px] text-secundario">Fora desse horário o produto some do “disponível agora”.</p>
+          </Grupo>
 
           <Grupo titulo="Categoria">
             <div className="flex flex-wrap gap-2">

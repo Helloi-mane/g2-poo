@@ -70,7 +70,7 @@ function ComAcoes({ r }: { r: ReservaDetalhada }) {
       )}
       {r.status === StatusReserva.CONFIRMADA && (
         <Botao tamanho="sm" className="bg-sucesso! hover:brightness-95" onClick={() => concluir.mutate(r.id)} carregando={concluir.isPending}>
-          Marcar como retirada
+          Marcar como paga
         </Botao>
       )}
     </div>

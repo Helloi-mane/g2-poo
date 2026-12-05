@@ -64,6 +64,9 @@ interface ProdutoBase {
   status: StatusProduto;
   vendedorId: Id;
   criadoEm: string; // ISO
+  /** Horário de venda do produto (API real). No mock o horário vem dos pontos de venda. */
+  horaInicio?: HoraMinuto;
+  horaFim?: HoraMinuto;
 }
 
 export interface Alimento extends ProdutoBase {

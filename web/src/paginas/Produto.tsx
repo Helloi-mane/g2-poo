@@ -392,7 +392,7 @@ function ConfirmarReserva({
         </div>
       </dl>
       <p className="mt-4 text-[13px] leading-relaxed text-secundario">
-        O estoque fica separado para você. Se o vendedor não responder em 2 horas, a reserva expira automaticamente. Você pode cancelar enquanto ela não for retirada.
+        O estoque fica separado para você. Se o vendedor não responder a tempo, a reserva expira automaticamente. Você pode cancelar enquanto ela não for retirada.
       </p>
     </Sheet>
   );

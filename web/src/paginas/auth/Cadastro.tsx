@@ -1,5 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ChevronLeft, GraduationCap, Lock, Mail, MapPin, UserRound } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Link, useNavigate } from "react-router";
@@ -8,6 +9,7 @@ import { Botao, BotaoIcone } from "../../componentes/ui/Botao";
 import { Campo, Seletor } from "../../componentes/ui/Campos";
 import { CAMPI, CURSOS } from "../../dominio/constantes";
 import { mensagemDeErro } from "../../dominio/erros";
+import { chaves } from "../../hooks/dados";
 import { emailValido } from "../../dominio/regras";
 import { api } from "../../servicos";
 import { cx } from "../../utils/formato";
@@ -37,6 +39,7 @@ function forcaSenha(s: string) {
 
 export default function Cadastro() {
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const [erroGeral, setErroGeral] = useState<string>();
   const {
     register,
@@ -50,6 +53,13 @@ export default function Cadastro() {
     setErroGeral(undefined);
     try {
       const { email } = await api.auth.cadastrar({ nome: d.nome, email: d.email, senha: d.senha, curso: d.curso, campus: d.campus });
+      // A API real já entra direto (ainda não tem verificação por e-mail); o mock pede o código.
+      const jaEntrou = await api.auth.usuarioAtual();
+      if (jaEntrou) {
+        qc.setQueryData(chaves.sessao, jaEntrou);
+        navigate("/", { replace: true });
+        return;
+      }
       navigate(`/verificar-email?email=${encodeURIComponent(email)}`);
     } catch (e) {
       setErroGeral(mensagemDeErro(e));

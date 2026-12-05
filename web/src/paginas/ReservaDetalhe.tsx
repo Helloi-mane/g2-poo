@@ -175,7 +175,7 @@ function Conteudo({ r, visao, voltar }: { r: ReservaDetalhada; visao: "cliente" 
                 Cancelar
               </Botao>
               <Botao tamanho="lg" className="flex-[2] bg-sucesso! hover:brightness-95" onClick={() => concluir.mutate(r.id)} carregando={concluir.isPending}>
-                Marcar como retirada
+                Marcar como paga
               </Botao>
             </div>
           )}
