@@ -170,6 +170,31 @@ Deno.test("chat", async () => {
     confere("depois de ler", 0, (await ana.chamar("GET", "/conversas/nao-lidas")).dados.total);
 });
 
+Deno.test("pausar e local de retirada (serviço da Helo)", async () => {
+
+    const prod = (await ana.chamar("POST", "/minha-loja/produtos", { ...BRIGADEIRO, nome: "Pudim", pontoVenda: "Bloco B" })).dados;
+    confere("local de retirada", "Bloco B", prod.pontoVenda);
+    confere("sem local vira A combinar", "A combinar", (await ana.chamar("POST", "/minha-loja/produtos", { ...BRIGADEIRO, nome: "Mousse" })).dados.pontoVenda);
+
+    confere("outra pessoa não pausa", 403, (await caio.chamar("POST", "/minha-loja/produtos/" + prod.id + "/pausar")).status);
+    confere("pausar", true, (await ana.chamar("POST", "/minha-loja/produtos/" + prod.id + "/pausar")).dados.pausado);
+    confere("pausar de novo", 409, (await ana.chamar("POST", "/minha-loja/produtos/" + prod.id + "/pausar")).status);
+
+    const busca = (await bia.chamar("GET", "/produtos?texto=pudim")).dados;
+    confere("pausado some da busca", 0, busca.length);
+    confere("pausado não é reservado", "PRODUTO_PAUSADO", (await bia.chamar("POST", "/reservas", { produtoId: prod.id, quantidade: 1 })).dados.erro.codigo);
+    confere("dono ainda vê", true, (await ana.chamar("GET", "/minha-loja/produtos")).dados.some((p: { id: string }) => p.id === prod.id));
+    confere("resumo conta pausados", 1, (await ana.chamar("GET", "/minha-loja/resumo")).dados.produtosPausados);
+
+    confere("reativar", false, (await ana.chamar("POST", "/minha-loja/produtos/" + prod.id + "/reativar")).dados.pausado);
+    confere("volta pra busca", 1, (await bia.chamar("GET", "/produtos?texto=pudim")).dados.length);
+
+    //regra da Helo: não reativa anúncio com estoque zerado
+    await ana.chamar("POST", "/minha-loja/produtos/" + prod.id + "/pausar");
+    await ana.chamar("POST", "/minha-loja/produtos/" + prod.id + "/estoque", { delta: -10 });
+    confere("não reativa sem estoque", "REATIVACAO_RECUSADA", (await ana.chamar("POST", "/minha-loja/produtos/" + prod.id + "/reativar")).dados.erro.codigo);
+});
+
 Deno.test("erros em JSON", async () => {
 
     confere("rota que não existe", "ROTA_INEXISTENTE", (await bia.chamar("GET", "/nada")).dados.erro.codigo);

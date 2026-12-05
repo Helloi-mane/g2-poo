@@ -21,7 +21,6 @@ import { useCriarProduto, useEditarProduto, useMeusProdutos } from "../../hooks/
 import { cx, reais } from "../../utils/formato";
 import { lerFoto } from "../../utils/foto";
 
-const ALERGENICOS = ["glúten", "leite", "ovo", "amendoim", "castanhas", "soja", "crustáceos", "gergelim"];
 
 interface Estado {
   tipo: TipoProduto;
@@ -36,6 +35,7 @@ interface Estado {
   condicao: CondicaoItem;
   horaInicio: string;
   horaFim: string;
+  pontoVenda: string;
 }
 
 const VAZIO: Estado = {
@@ -51,6 +51,7 @@ const VAZIO: Estado = {
   condicao: CondicaoItem.USADO,
   horaInicio: "08:00",
   horaFim: "18:00",
+  pontoVenda: "",
 };
 
 type Erros = Partial<Record<"titulo" | "fotoUrl" | "preco" | "descricao" | "horario", string>>;
@@ -95,6 +96,7 @@ export default function FormProduto() {
       condicao: existente.tipo === TipoProduto.ITEM ? existente.condicao : CondicaoItem.USADO,
       horaInicio: existente.horaInicio ?? VAZIO.horaInicio,
       horaFim: existente.horaFim ?? VAZIO.horaFim,
+      pontoVenda: existente.pontoVenda && existente.pontoVenda !== "A combinar" ? existente.pontoVenda : "",
     });
   }, [existente]);
 
@@ -128,6 +130,7 @@ export default function FormProduto() {
       estoque: e.estoque,
       horaInicio: e.horaInicio,
       horaFim: e.horaFim,
+      pontoVenda: e.pontoVenda.trim() || "A combinar",
     };
     const dados: DadosProduto =
       e.tipo === TipoProduto.ALIMENTO
@@ -208,6 +211,8 @@ export default function FormProduto() {
             <p className="mt-1.5 text-[13px] text-secundario">Fora desse horário o produto some do “disponível agora”.</p>
           </Grupo>
 
+          <Campo rotulo="Local de retirada (opcional)" placeholder="Ex.: Bloco B, perto da cantina" maxLength={100} value={e.pontoVenda} onChange={(x) => mudar("pontoVenda", x.target.value)} />
+
           <Grupo titulo="Categoria">
             <div className="flex flex-wrap gap-2">
               {categorias.map((c) => (
@@ -227,15 +232,6 @@ export default function FormProduto() {
                 </span>
                 <Interruptor ativo={e.feitoNoDia} onChange={(v) => mudar("feitoNoDia", v)} rotulo="Feito no dia" />
               </label>
-              <Grupo titulo="Alergênicos (opcional)">
-                <div className="flex flex-wrap gap-2">
-                  {ALERGENICOS.map((a) => (
-                    <Chip key={a} ativo={e.alergenicos.includes(a)} onClick={() => mudar("alergenicos", e.alergenicos.includes(a) ? e.alergenicos.filter((x) => x !== a) : [...e.alergenicos, a])}>
-                      {a}
-                    </Chip>
-                  ))}
-                </div>
-              </Grupo>
             </>
           ) : (
             <Grupo titulo="Condição">
