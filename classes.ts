@@ -54,9 +54,12 @@ interface produtodata{
     horario_final:horariodata;
     tipo_produto:string;
     tipo?:string;
-    descricao?:string;//os 3 últimos são opcionais porque bancos antigos não têm
+    descricao?:string;//os 6 últimos são opcionais porque bancos antigos não têm
     foto_url?:string;
     categoria?:string;
+    criado_em?:number;
+    condicao?:string;
+    feito_no_dia?:boolean;
 }
 
 interface transacaodata{
@@ -74,6 +77,8 @@ interface transacaodata{
     data_criacao?:number;
     data_finalizacao?:number;
     preco_unitario?:number;
+    horario_retirada?:number;//quando o cliente disse que vai buscar
+    observacao?:string;
 }
 
 //pendente: reserva em aberto | concluida: os dois confirmaram | cancelada: cancelou ou expirou
@@ -235,6 +240,9 @@ class sqliteBanco{
         if(!existe("descricao")) this.db.exec("ALTER TABLE produtos ADD COLUMN descricao TEXT NOT NULL DEFAULT ''");
         if(!existe("foto_url")) this.db.exec("ALTER TABLE produtos ADD COLUMN foto_url TEXT");
         if(!existe("categoria")) this.db.exec("ALTER TABLE produtos ADD COLUMN categoria TEXT");
+        if(!existe("criado_em")) this.db.exec("ALTER TABLE produtos ADD COLUMN criado_em INTEGER");
+        if(!existe("condicao")) this.db.exec("ALTER TABLE produtos ADD COLUMN condicao TEXT");
+        if(!existe("feito_no_dia")) this.db.exec("ALTER TABLE produtos ADD COLUMN feito_no_dia INTEGER NOT NULL DEFAULT 0");
     }
 
     //colunas do perfil que o app mostra (curso, campus e foto)
@@ -255,6 +263,8 @@ class sqliteBanco{
         if(!existe("data_criacao")) this.db.exec("ALTER TABLE transacoes ADD COLUMN data_criacao INTEGER");
         if(!existe("data_finalizacao")) this.db.exec("ALTER TABLE transacoes ADD COLUMN data_finalizacao INTEGER");
         if(!existe("preco_unitario")) this.db.exec("ALTER TABLE transacoes ADD COLUMN preco_unitario REAL");
+        if(!existe("horario_retirada")) this.db.exec("ALTER TABLE transacoes ADD COLUMN horario_retirada INTEGER");
+        if(!existe("observacao")) this.db.exec("ALTER TABLE transacoes ADD COLUMN observacao TEXT");
     }
 }
 
@@ -316,7 +326,7 @@ class sqliteProdutosRepositorio{
     constructor(private readonly banco:sqliteBanco){};
     salvar(m:mercado){
         this.banco.db.exec('DELETE FROM produtos');
-        const inserir = this.banco.db.prepare('INSERT INTO produtos(id_produto, nome, preco, vendedor, quantidade, inicio_horas,inicio_minutos, final_horas, final_minutos, tipo_produto, tipo, descricao, foto_url, categoria) VALUES (:id_produto, :nome, :preco, :vendedor,:quantidade, :inicio_horas, :inicio_minutos, :final_horas, :final_minutos, :tipo_produto, :tipo, :descricao, :foto_url, :categoria)');
+        const inserir = this.banco.db.prepare('INSERT INTO produtos(id_produto, nome, preco, vendedor, quantidade, inicio_horas,inicio_minutos, final_horas, final_minutos, tipo_produto, tipo, descricao, foto_url, categoria, criado_em, condicao, feito_no_dia) VALUES (:id_produto, :nome, :preco, :vendedor,:quantidade, :inicio_horas, :inicio_minutos, :final_horas, :final_minutos, :tipo_produto, :tipo, :descricao, :foto_url, :categoria, :criado_em, :condicao, :feito_no_dia)');
         for(const u of m.produtos){
             inserir.run({
                 id_produto:u.id_produto,
@@ -332,7 +342,10 @@ class sqliteProdutosRepositorio{
                 tipo: u instanceof comida? u.tipo:null,//se u for da classe comida, ent o tipo recebe u.tipo 
                 descricao:u.descricao,
                 foto_url:u.foto_url ?? null,//sqlite não aceita undefined
-                categoria: u instanceof geral? u.categoria:null//só produto geral tem categoria (comida usa o tipo)
+                categoria: u instanceof geral? u.categoria:null,//só produto geral tem categoria (comida usa o tipo)
+                criado_em:u.criado_em,
+                condicao: u instanceof geral? u.condicao:null,//NOVO ou USADO, só produto geral
+                feito_no_dia: u instanceof comida && u.feito_no_dia ? 1:0//sql não tem booleano
             });
         }
     }
@@ -353,6 +366,9 @@ class sqliteProdutosRepositorio{
             descricao:string;
             foto_url:string | null;
             categoria:string | null;
+            criado_em:number | null;
+            condicao:string | null;
+            feito_no_dia:number;
         }>;
         return linhas.map(l=>({
             id_produto:l.id_produto,
@@ -366,7 +382,10 @@ class sqliteProdutosRepositorio{
             tipo:l.tipo ?? undefined,//se n tiver tipo ent é undefined
             descricao:l.descricao,
             foto_url:l.foto_url ?? undefined,
-            categoria:l.categoria ?? undefined
+            categoria:l.categoria ?? undefined,
+            criado_em:l.criado_em ?? undefined,
+            condicao:l.condicao ?? undefined,
+            feito_no_dia:l.feito_no_dia !== 0
         }))
     }
 }
@@ -376,7 +395,7 @@ class sqliteTransacaoRepositorio{
     salvar(m:mercado){
         this.banco.db.exec("DELETE FROM transacoes");
         const transacoes = todas_transacoes(m);//pendentes + histórico (concluídas e canceladas)
-        const inserir = this.banco.db.prepare("INSERT INTO transacoes(id_transaction, id_vendedor, id_comprador, quantidade, id_produto, confirmacao_comprador, confirmacao_vendedor, expira_em, status, id_pedido, data_criacao, data_finalizacao, preco_unitario) VALUES(:id_transaction,:id_vendedor,:id_comprador,:quantidade,:id_produto,:confirmacao_comprador,:confirmacao_vendedor,:expira_em,:status,:id_pedido,:data_criacao,:data_finalizacao,:preco_unitario)");
+        const inserir = this.banco.db.prepare("INSERT INTO transacoes(id_transaction, id_vendedor, id_comprador, quantidade, id_produto, confirmacao_comprador, confirmacao_vendedor, expira_em, status, id_pedido, data_criacao, data_finalizacao, preco_unitario, horario_retirada, observacao) VALUES(:id_transaction,:id_vendedor,:id_comprador,:quantidade,:id_produto,:confirmacao_comprador,:confirmacao_vendedor,:expira_em,:status,:id_pedido,:data_criacao,:data_finalizacao,:preco_unitario,:horario_retirada,:observacao)");
         for(const u of transacoes){
             inserir.run({
                 id_transaction:u.id_transaction,
@@ -392,7 +411,9 @@ class sqliteTransacaoRepositorio{
                 id_pedido:u.id_pedido,
                 data_criacao:u.data_criacao,
                 data_finalizacao:u.data_finalizacao ?? null,//sqlite não aceita undefined
-                preco_unitario:u.preco_unitario
+                preco_unitario:u.preco_unitario,
+                horario_retirada:u.horario_retirada ?? null,//sqlite não aceita undefined
+                observacao:u.observacao ?? null
             });
         }
     }
@@ -412,6 +433,8 @@ class sqliteTransacaoRepositorio{
             data_criacao:number | null;
             data_finalizacao:number | null;
             preco_unitario:number | null;
+            horario_retirada:number | null;
+            observacao:string | null;
         }>;
         return linhas.map(l=>({
             ...l, confirmacao_comprador: l.confirmacao_comprador !==0,//o !==0 faz ele voltar a ser true pu false. Se for igual a 0 ent é false e se for diferente, true
@@ -420,7 +443,9 @@ class sqliteTransacaoRepositorio{
             id_pedido:l.id_pedido ?? undefined,
             data_criacao:l.data_criacao ?? undefined,
             data_finalizacao:l.data_finalizacao ?? undefined,
-            preco_unitario:l.preco_unitario ?? undefined
+            preco_unitario:l.preco_unitario ?? undefined,
+            horario_retirada:l.horario_retirada ?? undefined,
+            observacao:l.observacao ?? undefined
         }));
     }
 }
@@ -454,6 +479,7 @@ abstract class produto{
     horario_final:horario;
     descricao:string = "";//legenda que o vendedor escreve (aparece no feed)
     foto_url?:string;//endereço da foto (ex.: /uploads/abc.webp). undefined = sem foto
+    criado_em:number = Date.now();//quando foi publicado (o feed mostra "há 2 h")
 
     constructor(
         nome:string,
@@ -487,6 +513,7 @@ abstract class produto{
 // Produto que não é comida: não tem nada além do que herda da mãe
 class geral extends produto{
     categoria:string = "";//ex.: LIVROS, ELETRONICOS (comida não precisa: o tipo dela já é a categoria)
+    condicao:string = "USADO";//NOVO ou USADO
     constructor(
         nome:string,
         preco:number,
@@ -504,6 +531,7 @@ class geral extends produto{
 // Comida: tudo da mãe + o tipo (doce, salgado...)
 class comida extends produto{
     tipo:string;
+    feito_no_dia:boolean = false;//aparece o selo "Feito hoje" no app
     constructor(
         nome:string,
         preco:number,
@@ -536,6 +564,8 @@ class transacao{
     data_criacao:number;
     data_finalizacao?:number;//quando foi concluída ou cancelada
     preco_unitario:number;//preço do produto na hora da reserva (se o vendedor mudar o preço depois, o histórico não muda)
+    horario_retirada?:number;//quando o cliente disse que vai buscar (escolhido no app)
+    observacao?:string;//recado do cliente pro vendedor
     constructor(
         vendedor:usuario,
         comprador:usuario,
@@ -800,7 +830,10 @@ function carregar_mercado(
         produto.id_produto = p.id_produto;
         produto.descricao = p.descricao ?? "";
         produto.foto_url = p.foto_url;
+        produto.criado_em = p.criado_em ?? Date.now();//produto antigo sem data: conta como publicado agora
         if(produto instanceof geral) produto.categoria = p.categoria ?? "";
+        if(produto instanceof geral) produto.condicao = p.condicao ?? "USADO";
+        if(produto instanceof comida) produto.feito_no_dia = p.feito_no_dia ?? false;
         produtos.set(p.id_produto,produto);
         //cria um meio que array de objetos que contém tanto o id quando o próprio produto 
     }
@@ -822,6 +855,8 @@ function carregar_mercado(
         novo.data_criacao = a.data_criacao ?? a.expira_em - cinco_dias_ms;//reserva antiga: calcula pela data de expiração
         novo.data_finalizacao = a.data_finalizacao;
         novo.preco_unitario = a.preco_unitario ?? prod.preco;
+        novo.horario_retirada = a.horario_retirada;
+        novo.observacao = a.observacao;
 
         vendedor.historico_transacoes.push(novo);
         if(novo.status !== "pendente") continue;//já terminou: fica só no histórico, sem timer
