@@ -39,6 +39,9 @@ interface usuariodata{
     numero_de_vendas:number;
     id_transacoes_cliente: string[];
     id_transacoes_vendedor: string[];
+    curso?:string;//os 3 últimos são opcionais porque bancos antigos não têm
+    campus?:string;
+    foto_url?:string | null;
 }
 
 interface produtodata{
@@ -51,6 +54,9 @@ interface produtodata{
     horario_final:horariodata;
     tipo_produto:string;
     tipo?:string;
+    descricao?:string;//os 3 últimos são opcionais porque bancos antigos não têm
+    foto_url?:string;
+    categoria?:string;
 }
 
 interface transacaodata{
@@ -218,6 +224,26 @@ class sqliteBanco{
         this.db.exec('CREATE TABLE IF NOT EXISTS produtos(id_produto TEXT PRIMARY KEY, nome TEXT NOT NULL, preco REAL NOT NULL, vendedor TEXT NOT NULL, quantidade INTEGER NOT NULL, inicio_horas INTEGER NOT NULL, inicio_minutos INTEGER NOT NULL, final_horas INTEGER NOT NULL, final_minutos INTEGER NOT NULL, tipo_produto TEXT NOT NULL, tipo TEXT, FOREIGN KEY(vendedor) REFERENCES usuarios(id_user))');
         this.db.exec('CREATE TABLE IF NOT EXISTS transacoes(id_transaction TEXT PRIMARY KEY, id_vendedor TEXT NOT NULL, id_comprador TEXT NOT NULL, quantidade INTEGER NOT NULL, id_produto TEXT NOT NULL, confirmacao_comprador INTEGER NOT NULL, confirmacao_vendedor INTEGER NOT NULL, expira_em INTEGER NOT NULL, FOREIGN KEY (id_vendedor) REFERENCES usuarios(id_user), FOREIGN KEY (id_comprador) REFERENCES usuarios(id_user), FOREIGN KEY (id_produto) REFERENCES produtos(id_produto))');
         this.atualizar_tabela_transacoes();
+        this.atualizar_tabela_produtos();
+        this.atualizar_tabela_usuarios();
+    }
+
+    //colunas que o app precisa (legenda, foto e categoria do produto). Mesmo jeito da Ellen: adiciona sem apagar nada
+    private atualizar_tabela_produtos():void{
+        const colunas = this.db.prepare("PRAGMA table_info(produtos)").all() as unknown as Array<{name:string}>;
+        const existe = (nome:string) => colunas.some(c => c.name === nome);
+        if(!existe("descricao")) this.db.exec("ALTER TABLE produtos ADD COLUMN descricao TEXT NOT NULL DEFAULT ''");
+        if(!existe("foto_url")) this.db.exec("ALTER TABLE produtos ADD COLUMN foto_url TEXT");
+        if(!existe("categoria")) this.db.exec("ALTER TABLE produtos ADD COLUMN categoria TEXT");
+    }
+
+    //colunas do perfil que o app mostra (curso, campus e foto)
+    private atualizar_tabela_usuarios():void{
+        const colunas = this.db.prepare("PRAGMA table_info(usuarios)").all() as unknown as Array<{name:string}>;
+        const existe = (nome:string) => colunas.some(c => c.name === nome);
+        if(!existe("curso")) this.db.exec("ALTER TABLE usuarios ADD COLUMN curso TEXT NOT NULL DEFAULT ''");
+        if(!existe("campus")) this.db.exec("ALTER TABLE usuarios ADD COLUMN campus TEXT NOT NULL DEFAULT ''");
+        if(!existe("foto_url")) this.db.exec("ALTER TABLE usuarios ADD COLUMN foto_url TEXT");
     }
 
     //colunas do histórico (relatório). Se o unifood.db já existia sem elas, o ALTER TABLE adiciona sem apagar nada
@@ -238,7 +264,7 @@ class sqliteUsuarioRepositorio{
         //a transação é aberta por salvar_mercado_sqlite (um BEGIN aqui dentro daria erro)
         {
             this.banco.db.exec('DELETE FROM usuarios');//apaga todos os dados da tabela usuarios para evitar repetições
-            const inserir = this.banco.db.prepare('INSERT INTO usuarios(id_user, nome, email, senha_hash, salt, numero_telefone, numero_de_compras, numero_de_vendas) VALUES(:id_user, :nome, :email, :senha_hash, :salt, :numero_telefone,:numero_de_compras,:numero_de_vendas)');
+            const inserir = this.banco.db.prepare('INSERT INTO usuarios(id_user, nome, email, senha_hash, salt, numero_telefone, numero_de_compras, numero_de_vendas, curso, campus, foto_url) VALUES(:id_user, :nome, :email, :senha_hash, :salt, :numero_telefone,:numero_de_compras,:numero_de_vendas, :curso, :campus, :foto_url)');
             for(const u of m.usuarios){
                 inserir.run({
                     id_user:u.id_user,
@@ -248,7 +274,10 @@ class sqliteUsuarioRepositorio{
                     salt:u.salt,
                     numero_telefone:u.numero_telefone,
                     numero_de_compras:u.numero_de_compras,
-                    numero_de_vendas:u.numero_de_vendas
+                    numero_de_vendas:u.numero_de_vendas,
+                    curso:u.curso,
+                    campus:u.campus,
+                    foto_url:u.foto_url ?? null//sqlite não aceita undefined
                 });
             }
         }
@@ -264,6 +293,9 @@ class sqliteUsuarioRepositorio{
             numero_telefone:string;
             numero_de_compras:number;
             numero_de_vendas:number;
+            curso:string;
+            campus:string;
+            foto_url:string | null;
         }>;
         const transacoes = this.banco.db.prepare("SELECT id_transaction, id_vendedor, id_comprador FROM transacoes WHERE status = 'pendente'").all() as unknown as Array<{
             id_transaction:string;
@@ -284,7 +316,7 @@ class sqliteProdutosRepositorio{
     constructor(private readonly banco:sqliteBanco){};
     salvar(m:mercado){
         this.banco.db.exec('DELETE FROM produtos');
-        const inserir = this.banco.db.prepare('INSERT INTO produtos(id_produto, nome, preco, vendedor, quantidade, inicio_horas,inicio_minutos, final_horas, final_minutos, tipo_produto, tipo) VALUES (:id_produto, :nome, :preco, :vendedor,:quantidade, :inicio_horas, :inicio_minutos, :final_horas, :final_minutos, :tipo_produto, :tipo)');
+        const inserir = this.banco.db.prepare('INSERT INTO produtos(id_produto, nome, preco, vendedor, quantidade, inicio_horas,inicio_minutos, final_horas, final_minutos, tipo_produto, tipo, descricao, foto_url, categoria) VALUES (:id_produto, :nome, :preco, :vendedor,:quantidade, :inicio_horas, :inicio_minutos, :final_horas, :final_minutos, :tipo_produto, :tipo, :descricao, :foto_url, :categoria)');
         for(const u of m.produtos){
             inserir.run({
                 id_produto:u.id_produto,
@@ -297,7 +329,10 @@ class sqliteProdutosRepositorio{
                 final_horas:u.horario_final.horas,
                 final_minutos:u.horario_final.minutos,
                 tipo_produto:u instanceof comida?"comida": "geral", //se u for de classe comida, tipo_produto recebe "comida". Se não, recebe "geral"
-                tipo: u instanceof comida? u.tipo:null//se u for da classe comida, ent o tipo recebe u.tipo 
+                tipo: u instanceof comida? u.tipo:null,//se u for da classe comida, ent o tipo recebe u.tipo 
+                descricao:u.descricao,
+                foto_url:u.foto_url ?? null,//sqlite não aceita undefined
+                categoria: u instanceof geral? u.categoria:null//só produto geral tem categoria (comida usa o tipo)
             });
         }
     }
@@ -315,6 +350,9 @@ class sqliteProdutosRepositorio{
             final_minutos:number;
             tipo_produto:string;
             tipo:string | null;//pode ser string ou null
+            descricao:string;
+            foto_url:string | null;
+            categoria:string | null;
         }>;
         return linhas.map(l=>({
             id_produto:l.id_produto,
@@ -325,7 +363,10 @@ class sqliteProdutosRepositorio{
             horario_inicio:{horas:l.inicio_horas,minutos: l.inicio_minutos},
             horario_final:{horas:l.final_horas,minutos:l.final_minutos},
             tipo_produto: l.tipo_produto,
-            tipo:l.tipo ?? undefined//se n tiver tipo ent é undefined
+            tipo:l.tipo ?? undefined,//se n tiver tipo ent é undefined
+            descricao:l.descricao,
+            foto_url:l.foto_url ?? undefined,
+            categoria:l.categoria ?? undefined
         }))
     }
 }
@@ -411,6 +452,8 @@ abstract class produto{
     quantidade:number;
     horario_inicio:horario;
     horario_final:horario;
+    descricao:string = "";//legenda que o vendedor escreve (aparece no feed)
+    foto_url?:string;//endereço da foto (ex.: /uploads/abc.webp). undefined = sem foto
 
     constructor(
         nome:string,
@@ -443,6 +486,7 @@ abstract class produto{
 
 // Produto que não é comida: não tem nada além do que herda da mãe
 class geral extends produto{
+    categoria:string = "";//ex.: LIVROS, ELETRONICOS (comida não precisa: o tipo dela já é a categoria)
     constructor(
         nome:string,
         preco:number,
@@ -574,6 +618,9 @@ class usuario{
     transacoes_cliente: transacao[];
     transacoes_vendedor: transacao[];
     historico_transacoes: transacao[];//vendas deste usuário (pendentes, concluídas e canceladas). Usado no relatório
+    curso:string = "";//perfil que aparece no app
+    campus:string = "";
+    foto_url?:string;
     
     constructor(
         nome:string, 
@@ -730,6 +777,9 @@ function carregar_mercado(
     const usuarios = new Map<string, usuario>();//usuarios será um objto que contém uma string e um usuario
     for(const d of repo_usuarios.carregar()){
         const u = new usuario(d.nome, d.email, d.numero_telefone, d.senha_hash, d.salt, d.id_user, d.numero_de_compras, d.numero_de_vendas);
+        u.curso = d.curso ?? "";
+        u.campus = d.campus ?? "";
+        u.foto_url = d.foto_url ?? undefined;
         usuarios.set(u.id_user,u);//guarda no objeto usuario o id e o objeto usuário
     }
     
@@ -748,6 +798,9 @@ function carregar_mercado(
         : new geral (p.nome, p.preco,vendedor,p.quantidade,inicio, final)
         //se não for uma comida, então, ele é do tipo geral
         produto.id_produto = p.id_produto;
+        produto.descricao = p.descricao ?? "";
+        produto.foto_url = p.foto_url;
+        if(produto instanceof geral) produto.categoria = p.categoria ?? "";
         produtos.set(p.id_produto,produto);
         //cria um meio que array de objetos que contém tanto o id quando o próprio produto 
     }
