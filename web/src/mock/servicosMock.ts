@@ -658,6 +658,54 @@ export function criarServicosMock(): Servicos {
     },
 
     vendedor: {
+      //versão simplificada do relatório da Ellen, só pra rodar sem a API (no mock cada reserva é um pedido)
+      async relatorio() {
+        await latencia();
+        const b = await db();
+        const u = await eu();
+        const minhas = b.reservas.filter((r) => r.vendedorId === u.id);
+        const concluidas = minhas.filter((r) => r.status === StatusReserva.CONCLUIDA);
+        const canceladas = minhas.filter((r) => r.status === StatusReserva.CANCELADA || r.status === StatusReserva.RECUSADA).length;
+        const dia = 24 * 60 * 60 * 1000;
+        const porCliente = new Map<string, typeof concluidas>();
+        for (const r of concluidas) porCliente.set(r.clienteId, [...(porCliente.get(r.clienteId) ?? []), r]);
+        const clientes = [...porCliente.entries()].map(([id, rs]) => {
+          const cli = b.usuarios.find((x) => x.id === id);
+          const valorTotal = rs.reduce((t, r) => t + r.quantidade * r.precoUnitario, 0);
+          const ultima = Math.max(...rs.map((r) => new Date(r.atualizadaEm).getTime()));
+          const dias = (Date.now() - ultima) / dia;
+          const prefs = new Map<string, number>();
+          for (const r of rs) {
+            const nome = b.produtos.find((p) => p.id === r.produtoId)?.titulo ?? "Produto";
+            prefs.set(nome, (prefs.get(nome) ?? 0) + r.quantidade);
+          }
+          return {
+            id,
+            nome: cli?.nome ?? "Cliente",
+            fotoUrl: cli?.fotoUrl,
+            pedidos: rs.length,
+            valorTotal,
+            ultimaCompra: new Date(ultima).toISOString(),
+            ticketMedio: valorTotal / rs.length,
+            score: Math.min(100, Math.round(Math.min(rs.length * 10, 50) + Math.min(valorTotal / 20, 30) + (dias <= 30 ? 20 : dias <= 60 ? 10 : 0))),
+            produtosPreferidos: [...prefs.entries()].map(([nome, quantidade]) => ({ nome, quantidade })).sort((a, b) => b.quantidade - a.quantidade),
+            fiel: rs.length >= 3,
+            inativo: dias >= 30,
+          };
+        }).sort((a, b) => b.valorTotal - a.valorTotal);
+        const horas = new Map<number, number>();
+        for (const r of concluidas) {
+          const h = new Date(r.criadaEm).getHours();
+          horas.set(h, (horas.get(h) ?? 0) + 1);
+        }
+        const total = concluidas.length + canceladas;
+        return {
+          clientes,
+          horariosCompra: [...horas.entries()].map(([hora, quantidade]) => ({ hora, quantidade })).sort((a, b) => b.quantidade - a.quantidade),
+          taxaCancelamento: total ? (canceladas / total) * 100 : 0,
+          produtosVendidosJuntos: [],
+        };
+      },
       async resumo() {
         await latencia();
         const b = await db();

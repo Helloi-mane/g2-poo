@@ -22,6 +22,7 @@ import type {
   ProdutoComVendedor,
   ReservaDetalhada,
   ResumoConversa,
+  RelatorioClientes,
   ResumoVendedor,
   Usuario,
   UsuarioPublico,
@@ -79,6 +80,15 @@ interface api_reserva {
   observacao: string | null;
   cliente: { id: string; nome: string };
   vendedor: { id: string; nome: string };
+}
+
+interface api_relatorio {
+  clientes: Array<Omit<RelatorioClientes["clientes"][number], "fiel" | "inativo" | "fotoUrl" | "ultimaCompra"> & { fotoUrl: string | null; ultimaCompra: string | null }>;
+  clientesFieis: string[];
+  clientesInativos: string[];
+  horariosCompra: RelatorioClientes["horariosCompra"];
+  taxaCancelamento: number;
+  produtosVendidosJuntos: RelatorioClientes["produtosVendidosJuntos"];
 }
 
 interface api_mensagem {
@@ -550,6 +560,25 @@ export function criarServicosHttp(base_url: string): Servicos {
           faturamentoHoje: r.faturamentoHoje,
           produtosAtivos: r.produtosAtivos,
           produtosEsgotados: r.produtosEsgotados,
+        };
+      },
+
+      //relatório de clientes: quem calcula é a classe da Ellen lá na API
+      async relatorio(): Promise<RelatorioClientes> {
+        const r = await chamar<api_relatorio>("GET", "/minha-loja/relatorio");
+        const fieis = new Set(r.clientesFieis);
+        const inativos = new Set(r.clientesInativos);
+        return {
+          clientes: r.clientes.map((c) => ({
+            ...c,
+            fotoUrl: c.fotoUrl ?? undefined,
+            ultimaCompra: c.ultimaCompra ?? "",
+            fiel: fieis.has(c.id),
+            inativo: inativos.has(c.id),
+          })),
+          horariosCompra: r.horariosCompra,
+          taxaCancelamento: r.taxaCancelamento,
+          produtosVendidosJuntos: r.produtosVendidosJuntos,
         };
       },
 

@@ -195,6 +195,57 @@ Deno.test("pausar e local de retirada (serviço da Helo)", async () => {
     confere("não reativa sem estoque", "REATIVACAO_RECUSADA", (await ana.chamar("POST", "/minha-loja/produtos/" + prod.id + "/reativar")).dados.erro.codigo);
 });
 
+Deno.test("rotas da loja usando o serviço da Helo", async () => {
+
+    confere("nome curto (validação da Helo)", 400, (await ana.chamar("POST", "/minha-loja/produtos", { ...BRIGADEIRO, nome: "X" })).status);
+
+    const prod = (await ana.chamar("POST", "/minha-loja/produtos", { ...BRIGADEIRO, nome: "Torta", quantidade: 4, pontoVenda: "Bloco A" })).dados;
+    const editado = (await ana.chamar("PUT", "/minha-loja/produtos/" + prod.id, { ...BRIGADEIRO, nome: "Torta de limão", quantidade: 4, pontoVenda: "Cantina" })).dados;
+    confere("editar muda o nome", "Torta de limão", editado.nome);
+    confere("editar muda o local", "Cantina", editado.pontoVenda);
+
+    //vendedora marca como paga direto, sem aceitar antes
+    const r1 = (await bia.chamar("POST", "/reservas", { produtoId: prod.id, quantidade: 1 })).dados;
+    confere("pendente -> paga", "CONCLUIDA", (await ana.chamar("POST", "/reservas/" + r1.id + "/concluir")).dados.status);
+
+    //vendedora cancela uma reserva aceita: o estoque volta
+    const r2 = (await bia.chamar("POST", "/reservas", { produtoId: prod.id, quantidade: 2 })).dados;
+    await ana.chamar("POST", "/reservas/" + r2.id + "/confirmar");
+    confere("vendedora cancela", "CANCELADA", (await ana.chamar("POST", "/reservas/" + r2.id + "/cancelar")).dados.status);
+    confere("estoque volta", 3, (await ana.chamar("GET", "/produtos/" + prod.id)).dados.quantidade);
+
+    //produto novo, sem reservas: pode ser apagado
+    const avulso = (await ana.chamar("POST", "/minha-loja/produtos", { ...BRIGADEIRO, nome: "Pão de mel" })).dados;
+    confere("remover", 204, (await ana.chamar("DELETE", "/minha-loja/produtos/" + avulso.id)).status);
+    confere("sumiu", 404, (await ana.chamar("GET", "/produtos/" + avulso.id)).status);
+});
+
+Deno.test("relatório de clientes (classe da Ellen)", async () => {
+
+    confere("sem login", 401, (await new cliente().chamar("GET", "/minha-loja/relatorio")).status);
+
+    const dani = await novo_usuario("Dani"); //vendedora nova, sem histórico
+    confere("sem vendas", 0, (await dani.chamar("GET", "/minha-loja/relatorio")).dados.clientes.length);
+
+    const prod = (await dani.chamar("POST", "/minha-loja/produtos", { ...BRIGADEIRO, nome: "Brownie", preco: 4, quantidade: 20 })).dados;
+    for(const qtd of [2, 1, 3]) {
+        const r = (await bia.chamar("POST", "/reservas", { produtoId: prod.id, quantidade: qtd })).dados;
+        await dani.chamar("POST", "/reservas/" + r.id + "/concluir");
+    }
+    const c = (await caio.chamar("POST", "/reservas", { produtoId: prod.id, quantidade: 1 })).dados;
+    await caio.chamar("POST", "/reservas/" + c.id + "/cancelar");
+
+    const rel = (await dani.chamar("GET", "/minha-loja/relatorio")).dados;
+    confere("1 cliente comprou", ["Bia"], rel.clientes.map((x: { nome: string }) => x.nome));
+    confere("valor total", 24, rel.clientes[0].valorTotal);
+    confere("pedidos", 3, rel.clientes[0].pedidos);
+    confere("ticket médio", 8, rel.clientes[0].ticketMedio);
+    confere("fiel com 3 pedidos", [rel.clientes[0].id], rel.clientesFieis);
+    confere("produtos preferidos", [{ nome: "Brownie", quantidade: 6 }], rel.clientes[0].produtosPreferidos);
+    confere("taxa de cancelamento", 25, rel.taxaCancelamento);
+    confere("não vaza email", undefined, rel.clientes[0].email);
+});
+
 Deno.test("erros em JSON", async () => {
 
     confere("rota que não existe", "ROTA_INEXISTENTE", (await bia.chamar("GET", "/nada")).dados.erro.codigo);

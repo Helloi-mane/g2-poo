@@ -1,4 +1,4 @@
-import { CalendarClock, ChevronRight, ClipboardList, Eye, MapPin, Package, Plus, type LucideIcon } from "lucide-react";
+import { CalendarClock, ChartColumn, ChevronRight, ClipboardList, Eye, MapPin, Package, Plus, type LucideIcon } from "lucide-react";
 import { Link } from "react-router";
 import { CardReserva, StatusLoja } from "../../componentes/dominio/Cards";
 import { TopBar } from "../../componentes/layout/Shell";
@@ -75,7 +75,7 @@ export default function Painel() {
             <Atalho para="/minha-loja/produtos" Icone={Package} titulo="Produtos e estoque" texto={r ? `${r.produtosAtivos} ativos · ${r.produtosEsgotados} esgotados` : "…"} />
             <Atalho para="/minha-loja/reservas" Icone={ClipboardList} titulo="Reservas recebidas" texto="Aceitar, recusar e concluir" />
             <Atalho para="/minha-loja/pontos" Icone={MapPin} titulo="Pontos de venda" texto={`${u.perfilVendedor.pontosDeVenda.length} cadastrado(s)`} />
-            <Atalho para="/minha-loja/produtos/novo" Icone={Plus} titulo="Novo produto" texto="Publique em 1 minuto" />
+            <Atalho para="/minha-loja/relatorio" Icone={ChartColumn} titulo="Relatório de clientes" texto="Quem compra, quanto e quando" />
           </div>
         </section>
 

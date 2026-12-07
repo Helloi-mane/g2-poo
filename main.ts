@@ -12,6 +12,7 @@ import { conversa, mensagem } from "./chat.ts"; //chat da Ellen
 import { sqliteChatRepositorio } from "./chatRepositorio.ts";
 
 import { VendedorService } from "./vendedorservice.ts"; //serviço do vendedor da Helo
+import { relatorioClientes, type resumoCliente } from "./relatorio.ts"; //relatório de clientes da Ellen
 
 import { carregar_mercado, comida, geral, usuario, produto, transacao, salvar_mercado_sqlite, sqliteBanco, horario, sqliteUsuarioRepositorio, sqliteProdutosRepositorio, sqliteTransacaoRepositorio } from "./classes.ts" //chamando as classes do outro arquivo
 
@@ -639,15 +640,31 @@ app.post("/api/minha-loja/produtos", exigir_login, (req, res) => {
     if(typeof dados === "string") //veio o texto do erro
         return res.status(400).json({ erro: { codigo: "DADOS_INVALIDOS", mensagem: dados } });
 
-    //o criar_produto do usuário já coloca ele como vendedor
-    //com tipo vira comida, sem tipo vira produto geral
-    const novo_produto = eu.criar_produto(dados.nome, dados.preco, dados.quantidade, dados.inicio, dados.fim, dados.tipo);
-
     const foto = ler_foto(dados.foto, undefined); //grava a foto na pasta uploads (se veio)
 
     if(typeof foto === "object") //veio { erro }
         return res.status(400).json({ erro: { codigo: "FOTO_INVALIDA", mensagem: foto.erro } });
 
+    //quem cria é o cadastrarProduto do serviço da Helo: valida, chama o criar_produto do usuário
+    //(com tipo vira comida, sem tipo vira produto geral), coloca o ponto de venda e guarda no mercado
+    const resultado = servico_vendedor.cadastrarProduto(eu, {
+        nome: dados.nome,
+        preco: dados.preco,
+        quantidade: dados.quantidade,
+        horario_inicio: dados.inicio,
+        horario_final: dados.fim,
+        ponto_venda: dados.ponto_venda,
+        tipo: dados.tipo,
+    });
+
+    if(!resultado.sucesso || !resultado.dados) {
+        apagar_foto(foto); //o produto não foi criado, então a foto não serve
+        return res.status(400).json({ erro: { codigo: "DADOS_INVALIDOS", mensagem: resultado.mensagem } });
+    }
+
+    const novo_produto = resultado.dados;
+
+    //os campos que o serviço da Helo não conhece (legenda, foto, categoria...) ficam aqui na rota
     novo_produto.descricao = dados.descricao;
     novo_produto.foto_url = foto;
 
@@ -659,11 +676,7 @@ app.post("/api/minha-loja/produtos", exigir_login, (req, res) => {
     if(novo_produto instanceof comida)
         novo_produto.feito_no_dia = dados.feito_no_dia;
 
-    if(dados.ponto_venda !== undefined)
-        novo_produto.ponto_venda = dados.ponto_venda;
-
-    mercado.produtos.push(novo_produto); //o criar_produto só cria, quem guarda no mercado é a rota
-    salvar(); //grava no banco
+    salvar(); //grava de novo no banco, agora com os campos acima
 
     res.status(201).json(produto_json(novo_produto));
 })
@@ -674,14 +687,8 @@ app.get("/api/minha-loja/produtos", exigir_login, (req, res) => {
 
     const eu: usuario = res.locals.usuario; //o exigir_login já achou quem está logado
 
-    const meus_produtos = [];
-
-    //pego só os produtos em que o vendedor é quem está logado
-    for(const prod of mercado.produtos) {
-
-        if(prod.vendedor === eu) //compara o objeto: é o mesmo usuário que está no mercado
-            meus_produtos.push(produto_json(prod));
-    }
+    //o listarMeusProdutos do serviço da Helo pega só os produtos em que o vendedor é quem está logado
+    const meus_produtos = servico_vendedor.listarMeusProdutos(eu).map(produto_json);
 
     //diferente do feed, aqui vem tudo (até sem estoque ou fora do horário), já que é o dono vendo a própria loja
     res.json(meus_produtos);
@@ -733,16 +740,32 @@ app.put("/api/minha-loja/produtos/:id", exigir_login, (req, res) => {
     if((prod instanceof comida) !== (dados.tipo !== undefined))
         return res.status(400).json({ erro: { codigo: "DADOS_INVALIDOS", mensagem: prod instanceof comida ? "Comida precisa ter um tipo (ex.: Doce, Salgado)." : "Esse produto não é comida, então não tem tipo." } });
 
-    //edito o próprio objeto (assim as reservas que apontam pra ele continuam valendo)
-    prod.nome = dados.nome;
-    prod.preco = dados.preco;
-    prod.quantidade = dados.quantidade;
-    prod.horario_inicio = dados.inicio;
-    prod.horario_final = dados.fim;
-    prod.descricao = dados.descricao;
+    //foto: se veio uma nova, grava (a antiga só é apagada lá embaixo, depois que a edição deu certo)
+    const foto = ler_foto(dados.foto, prod.foto_url);
 
-    if(prod instanceof comida && dados.tipo)
-        prod.tipo = dados.tipo;
+    if(typeof foto === "object")
+        return res.status(400).json({ erro: { codigo: "FOTO_INVALIDA", mensagem: foto.erro } });
+
+    //o editarProduto do serviço da Helo edita o próprio objeto (assim as reservas que apontam pra ele continuam valendo)
+    //ele cuida de nome, preço, estoque, horário, ponto de venda e tipo da comida
+    const resultado = servico_vendedor.editarProduto(eu, prod, {
+        nome: dados.nome,
+        preco: dados.preco,
+        quantidade: dados.quantidade,
+        horario_inicio: dados.inicio,
+        horario_final: dados.fim,
+        ponto_venda: dados.ponto_venda,
+        tipo: dados.tipo,
+    });
+
+    if(!resultado.sucesso) {
+        if(foto !== prod.foto_url)
+            apagar_foto(foto); //a edição foi recusada, então a foto nova não serve
+        return res.status(400).json({ erro: { codigo: "DADOS_INVALIDOS", mensagem: resultado.mensagem } });
+    }
+
+    //os campos que o serviço da Helo não conhece ficam aqui na rota
+    prod.descricao = dados.descricao;
 
     if(prod instanceof geral) {
         prod.categoria = dados.categoria;
@@ -751,15 +774,6 @@ app.put("/api/minha-loja/produtos/:id", exigir_login, (req, res) => {
 
     if(prod instanceof comida)
         prod.feito_no_dia = dados.feito_no_dia;
-
-    if(dados.ponto_venda !== undefined)
-        prod.ponto_venda = dados.ponto_venda;
-
-    //foto: se veio uma nova, grava e apaga a antiga
-    const foto = ler_foto(dados.foto, prod.foto_url);
-
-    if(typeof foto === "object")
-        return res.status(400).json({ erro: { codigo: "FOTO_INVALIDA", mensagem: foto.erro } });
 
     if(foto !== prod.foto_url) {
         apagar_foto(prod.foto_url);
@@ -845,12 +859,14 @@ app.delete("/api/minha-loja/produtos/:id", exigir_login, (req, res) => {
         return res.status(409).json({ erro: { codigo: "TEM_HISTORICO", mensagem: "Esse produto já tem vendas no histórico e não pode ser apagado. Zere o estoque pra ele sair do feed." } });
     }
 
-    //tiro o produto da lista do mercado
-    const posicao = mercado.produtos.indexOf(prod); //indexOf: em que posição da lista ele está
-    mercado.produtos.splice(posicao, 1); //splice(posição, 1): remove 1 item a partir dessa posição
-    apagar_foto(prod.foto_url); //a foto não serve mais pra nada
+    //o removerProduto do serviço da Helo tira o produto da lista do mercado e salva no banco (gancho)
+    //(ele também recusa produto com reserva ativa, mas isso já foi barrado acima com um código mais específico)
+    const resultado = servico_vendedor.removerProduto(eu, prod);
 
-    salvar(); //como o salvar regrava a tabela inteira, o produto some do banco também
+    if(!resultado.sucesso)
+        return res.status(409).json({ erro: { codigo: "REMOCAO_RECUSADA", mensagem: resultado.mensagem } });
+
+    apagar_foto(prod.foto_url); //a foto não serve mais pra nada
 
     res.status(204).end(); //204 = deu certo e não tem nada pra mandar de volta
 })
@@ -878,8 +894,11 @@ app.post("/api/minha-loja/produtos/:id/estoque", exigir_login, (req, res) => {
     if(prod.quantidade + delta < 0)
         return res.status(400).json({ erro: { codigo: "ESTOQUE_INSUFICIENTE", mensagem: `Só tem ${prod.quantidade} em estoque, não dá pra tirar ${-delta}.` } });
 
-    prod.quantidade += delta;
-    salvar();
+    //o atualizarEstoque do serviço da Helo recebe o estoque novo (não o delta) e salva no banco (gancho)
+    const resultado = servico_vendedor.atualizarEstoque(eu, prod, prod.quantidade + delta);
+
+    if(!resultado.sucesso)
+        return res.status(400).json({ erro: { codigo: "DADOS_INVALIDOS", mensagem: resultado.mensagem } });
 
     res.json(produto_json(prod));
 })
@@ -997,8 +1016,11 @@ app.post("/api/reservas/:id/confirmar", exigir_login, (req, res) => {
     if(t.confirmacao_vendedor)
         return res.status(409).json({ erro: { codigo: "JA_CONFIRMADA", mensagem: "Essa reserva já foi confirmada." } });
 
-    eu.confirmar_venda(t);
-    salvar();
+    //o aceitarReserva do serviço da Helo marca a confirmação do vendedor e salva no banco (gancho)
+    const resultado = servico_vendedor.aceitarReserva(eu, t);
+
+    if(!resultado.sucesso)
+        return res.status(409).json({ erro: { codigo: "CONFIRMACAO_RECUSADA", mensagem: resultado.mensagem } });
 
     res.json(reserva_json(t));
 })
@@ -1020,10 +1042,17 @@ app.post("/api/reservas/:id/concluir", exigir_login, (req, res) => {
     if(t.status !== "pendente")
         return res.status(409).json({ erro: { codigo: "RESERVA_FINALIZADA", mensagem: "Essa reserva já foi concluída ou cancelada." } });
 
-    //o marcar_como_paga finaliza a venda: conta a compra/venda, tira das listas de pendentes e marca como concluida
     //se ainda estava PENDENTE, marcar como paga já vale como aceitar
-    eu.marcar_como_paga(t);
-    salvar();
+    //(o serviço da Helo exige aceitar antes de marcar como retirada, então aceito primeiro)
+    if(!t.confirmacao_vendedor)
+        servico_vendedor.aceitarReserva(eu, t);
+
+    //o marcarComoRetirada do serviço da Helo finaliza a venda: conta a compra/venda, tira das listas de pendentes,
+    //marca como concluida e salva no banco (gancho)
+    const resultado = servico_vendedor.marcarComoRetirada(eu, t);
+
+    if(!resultado.sucesso)
+        return res.status(409).json({ erro: { codigo: "CONCLUSAO_RECUSADA", mensagem: resultado.mensagem } });
 
     res.json(reserva_json(t)); //a transação continua no histórico, agora com status concluida
 })
@@ -1044,8 +1073,18 @@ app.post("/api/reservas/:id/cancelar", exigir_login, (req, res) => {
     if(t.status !== "pendente")
         return res.status(409).json({ erro: { codigo: "RESERVA_FINALIZADA", mensagem: "Essa reserva já foi concluída ou cancelada." } });
 
-    eu.cancelar_reserva(t); //tira das listas, para o timer de expiração, devolve a quantidade pro estoque e marca como cancelada
-    salvar();
+    //cancelar_reserva: tira das listas, para o timer de expiração, devolve a quantidade pro estoque e marca como cancelada
+    if(t.vendedor === eu) {
+        //o vendedor cancela pelo recusarOuCancelarReserva do serviço da Helo (que salva no banco pelo gancho)
+        const resultado = servico_vendedor.recusarOuCancelarReserva(eu, t);
+
+        if(!resultado.sucesso)
+            return res.status(409).json({ erro: { codigo: "CANCELAMENTO_RECUSADO", mensagem: resultado.mensagem } });
+    }
+    else {
+        eu.cancelar_reserva(t); //o serviço da Helo é só do vendedor: o cliente desiste direto pela classe
+        salvar();
+    }
 
     res.json(reserva_json(t));
 })
@@ -1159,43 +1198,31 @@ app.get("/api/minha-loja/resumo", exigir_login, (req, res) => {
     const eu: usuario = res.locals.usuario;
     const agora = horario_agora();
 
-    let total_produtos = 0;
-    let produtos_ativos = 0; //com estoque e não pausado
-    let produtos_pausados = 0;
-    let produtos_esgotados = 0; //estoque 0
+    //os números principais vêm do obterResumoDashboard do serviço da Helo
+    const resumo = servico_vendedor.obterResumoDashboard(eu);
+
+    if(!resumo.sucesso || !resumo.dados)
+        return res.status(404).json({ erro: { codigo: "NAO_ENCONTRADO", mensagem: resumo.mensagem } });
+
+    //os que o serviço dela não calcula ficam aqui na rota
+    let produtos_esgotados = 0; //estoque 0 e não pausado
     let disponiveis_agora = 0; //com estoque e dentro do horário
 
-    for(const prod of mercado.produtos) {
+    for(const prod of servico_vendedor.listarMeusProdutos(eu)) {
 
-        if(prod.vendedor !== eu)
-            continue; //continue: pula pro próximo produto do for
-
-        total_produtos++;
-
-        if(prod.pausado)
-            produtos_pausados++;
-        else if(prod.quantidade > 0)
-            produtos_ativos++;
-        else
+        if(!prod.pausado && prod.quantidade <= 0)
             produtos_esgotados++;
 
         if(prod.esta_disponivel(agora))
             disponiveis_agora++;
     }
 
-    let reservas_pendentes = 0;
-    let reservas_confirmadas = 0;
     let vendidas_hoje = 0; //quantas unidades foram pagas hoje
     let faturamento_hoje = 0;
 
     const hoje = new Date().toDateString(); //"Sat Dec 05 2026": serve pra comparar só o dia, sem a hora
 
     for(const t of eu.historico_transacoes) {
-
-        if(status_reserva(t) === "PENDENTE")
-            reservas_pendentes++;
-        else if(status_reserva(t) === "CONFIRMADA")
-            reservas_confirmadas++;
 
         //vendas concluídas hoje (pelo histórico da Ellen, que guarda quando foi finalizada e o preço da época)
         if(t.status === "concluida" && t.data_finalizacao !== undefined && new Date(t.data_finalizacao).toDateString() === hoje) {
@@ -1205,16 +1232,53 @@ app.get("/api/minha-loja/resumo", exigir_login, (req, res) => {
     }
 
     res.json({
-        totalProdutos: total_produtos,
-        produtosAtivos: produtos_ativos,
-        produtosPausados: produtos_pausados,
+        totalProdutos: resumo.dados.totalProdutos,
+        produtosAtivos: resumo.dados.produtosAtivos,
+        produtosPausados: resumo.dados.produtosPausados,
         produtosEsgotados: produtos_esgotados,
         produtosDisponiveisAgora: disponiveis_agora,
-        reservasPendentes: reservas_pendentes,
-        reservasConfirmadas: reservas_confirmadas,
+        reservasPendentes: resumo.dados.reservasPendentes,
+        reservasConfirmadas: resumo.dados.reservasAceitas,
         vendidasHoje: vendidas_hoje,
         faturamentoHoje: faturamento_hoje,
-        vendasTotais: eu.numero_de_vendas,
+        vendasTotais: resumo.dados.vendasConcluidas,
+    });
+})
+
+//rota do relatório de clientes do vendedor (quem compra, quanto, quando e o quê)
+//quem calcula tudo é a classe relatorioClientes da Ellen, a partir do histórico de vendas
+//a rota só transforma o resultado em JSON (do cliente vai só id e nome, nunca email ou telefone)
+
+app.get("/api/minha-loja/relatorio", exigir_login, (req, res) => {
+
+    const eu: usuario = res.locals.usuario;
+    const rel = new relatorioClientes(eu);
+
+    //pedidos diferentes (uma compra com vários produtos é 1 pedido só, igual a Ellen conta)
+    const pedidos = (c: resumoCliente) => new Set(c.compras.map((t) => t.id_pedido)).size;
+
+    const cliente_json = (c: resumoCliente) => {
+        const id = c.cliente.id_user;
+        return {
+            id: id,
+            nome: c.cliente.nome,
+            fotoUrl: c.cliente.foto_url ?? null,
+            pedidos: pedidos(c),
+            valorTotal: c.valorTotal,
+            ultimaCompra: data_texto(c.ultimaCompra),
+            ticketMedio: rel.ticketMedio(id),
+            score: rel.scoreCliente(id),
+            produtosPreferidos: rel.produtosPreferidos(id),
+        };
+    };
+
+    res.json({
+        clientes: rel.topClientes().map(cliente_json), //do que mais gastou pro que menos gastou
+        clientesFieis: rel.clientesFieis().map((c) => c.cliente.id_user), //3 pedidos ou mais
+        clientesInativos: rel.clientesInativos().map((c) => c.cliente.id_user), //30 dias sem comprar
+        horariosCompra: rel.horariosCompra(),
+        taxaCancelamento: rel.taxaCancelamento(), //em %
+        produtosVendidosJuntos: rel.produtosVendidosJuntos(),
     });
 })
 
@@ -1474,5 +1538,9 @@ app.use((e: unknown, req: Request, res: Response, next: NextFunction) => {
     res.status(500).json({ erro: { codigo: "ERRO_INTERNO", mensagem: "Erro interno no servidor." } });
 })
 
-app.listen(3000, () => console.log("api está rodando em localhost:3000")); //vai escutar na porta 3000
+//porta e endereço: no computador de vocês continua 3000 em todas as interfaces (o celular na mesma rede acessa)
+//no servidor o systemd passa UNIFOOD_PORTA e UNIFOOD_HOST=127.0.0.1, e só o Caddy fala com a API
+const PORTA = Number(process.env.UNIFOOD_PORTA ?? 3000);
+const HOST = process.env.UNIFOOD_HOST ?? "0.0.0.0";
+app.listen(PORTA, HOST, () => console.log(`api está rodando em ${HOST}:${PORTA}`));
 

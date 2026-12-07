@@ -22,6 +22,7 @@ export const chaves = {
   naoLidas: ["conversas", "nao-lidas"] as const,
   meusProdutos: ["minha-loja", "produtos"] as const,
   resumoLoja: ["minha-loja", "resumo"] as const,
+  relatorio: ["minha-loja", "relatorio"] as const,
   pontos: ["minha-loja", "pontos"] as const,
 };
 
@@ -141,6 +142,7 @@ export function useMarcarLidas() {
 export const useMeusProdutos = () => useQuery({ queryKey: chaves.meusProdutos, queryFn: () => api.produtos.meus() });
 export const useResumoLoja = () =>
   useQuery({ queryKey: chaves.resumoLoja, queryFn: () => api.vendedor.resumo(), refetchInterval: 15_000 });
+export const useRelatorioClientes = () => useQuery({ queryKey: chaves.relatorio, queryFn: () => api.vendedor.relatorio() });
 export const usePontos = () => useQuery({ queryKey: chaves.pontos, queryFn: () => api.vendedor.pontos() });
 
 export const useCriarProduto = () => useAcao(api.produtos.criar, { sucesso: "Produto publicado" });

@@ -190,6 +190,29 @@ export interface FiltrosBusca {
   ordenarPor?: "RELEVANCIA" | "MENOR_PRECO" | "MAIOR_PRECO" | "RECENTES";
 }
 
+/** Relatório de clientes do vendedor (classe relatorioClientes da Ellen, na API). */
+export interface ClienteDoRelatorio {
+  id: Id;
+  nome: string;
+  fotoUrl?: string;
+  pedidos: number;
+  valorTotal: number;
+  ultimaCompra: string;
+  ticketMedio: number;
+  /** 0 a 100: frequência + valor gasto + compra recente */
+  score: number;
+  produtosPreferidos: { nome: string; quantidade: number }[];
+  fiel: boolean;
+  inativo: boolean;
+}
+
+export interface RelatorioClientes {
+  clientes: ClienteDoRelatorio[];
+  horariosCompra: { hora: number; quantidade: number }[];
+  taxaCancelamento: number;
+  produtosVendidosJuntos: { produto1: string; produto2: string; vezes: number }[];
+}
+
 export interface ResumoVendedor {
   reservasPendentes: number;
   reservasConfirmadas: number;

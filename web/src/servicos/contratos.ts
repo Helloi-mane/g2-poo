@@ -15,6 +15,7 @@ import type {
   ProdutoComVendedor,
   ReservaDetalhada,
   ResumoConversa,
+  RelatorioClientes,
   ResumoVendedor,
   Usuario,
   UsuarioPublico,
@@ -74,6 +75,7 @@ export interface ChatService {
 
 export interface VendedorService {
   resumo(): Promise<ResumoVendedor>;
+  relatorio(): Promise<RelatorioClientes>;
   pontos(): Promise<PontoDeVenda[]>;
   salvarPonto(ponto: Omit<PontoDeVenda, "id"> & { id?: Id }): Promise<PontoDeVenda>;
   removerPonto(id: Id): Promise<void>;

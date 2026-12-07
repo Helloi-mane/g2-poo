@@ -24,6 +24,7 @@ const MeusProdutos = lazy(() => import("./paginas/vendedor/MeusProdutos"));
 const FormProduto = lazy(() => import("./paginas/vendedor/FormProduto"));
 const Pontos = lazy(() => import("./paginas/vendedor/Pontos"));
 const ReservasRecebidas = lazy(() => import("./paginas/vendedor/ReservasRecebidas"));
+const Relatorio = lazy(() => import("./paginas/vendedor/Relatorio"));
 
 function Splash() {
   return (
@@ -97,6 +98,7 @@ export function App() {
             <Route path="minha-loja/produtos" element={<SoVendedor><MeusProdutos /></SoVendedor>} />
             <Route path="minha-loja/produtos/novo" element={<SoVendedor><FormProduto /></SoVendedor>} />
             <Route path="minha-loja/produtos/:id/editar" element={<SoVendedor><FormProduto /></SoVendedor>} />
+            <Route path="minha-loja/relatorio" element={<SoVendedor><Relatorio /></SoVendedor>} />
             <Route path="minha-loja/pontos" element={<SoVendedor><Pontos /></SoVendedor>} />
             <Route path="minha-loja/reservas" element={<SoVendedor><ReservasRecebidas /></SoVendedor>} />
             <Route path="minha-loja/reservas/:id" element={<SoVendedor><ReservaDetalhe visao="vendedor" /></SoVendedor>} />
