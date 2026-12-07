@@ -60,7 +60,8 @@ export interface ReservaService {
   confirmar(id: Id): Promise<ReservaDetalhada>;
   recusar(id: Id): Promise<ReservaDetalhada>;
   cancelar(id: Id): Promise<ReservaDetalhada>;
-  concluir(id: Id): Promise<ReservaDetalhada>;
+  /** O comprador confirma que recebeu e pagou. Com a confirmação do vendedor, a venda é concluída. */
+  confirmarRecebimento(id: Id): Promise<ReservaDetalhada>;
 }
 
 export interface ChatService {

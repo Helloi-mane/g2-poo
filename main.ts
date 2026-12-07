@@ -330,7 +330,7 @@ function achar_produto(id: string): produto | undefined {
 }
 
 //status da reserva pro frontend, a partir do status que a Ellen colocou na transação (pendente, concluida ou cancelada)
-//a pendente se divide em duas: PENDENTE (esperando o vendedor aceitar) e CONFIRMADA (vendedor aceitou, falta pagar)
+//a pendente se divide em duas: PENDENTE (esperando o vendedor confirmar) e CONFIRMADA (vendedor confirmou, falta o comprador confirmar o recebimento)
 function status_reserva(t: transacao): string {
 
     if(t.status === "concluida")
@@ -364,6 +364,8 @@ function reserva_json(t: transacao) {
         precoUnitario: t.preco_unitario, //preço na hora da reserva (se o vendedor mudar depois, aqui não muda)
         total: t.preco_unitario * t.quantidade,
         status: status_reserva(t),
+        confirmadaPeloVendedor: t.confirmacao_vendedor, //confirmação dupla do Eduardo
+        confirmadaPeloCliente: t.confirmacao_comprador,
         criadaEm: data_texto(t.data_criacao),
         expiraEm: data_texto(t.expira_em),
         finalizadaEm: data_texto(t.data_finalizacao), //quando foi concluída ou cancelada
@@ -997,7 +999,13 @@ app.get("/api/minha-loja/reservas", exigir_login, (req, res) => {
     res.json(reservas_recebidas);
 })
 
-//rota pro vendedor aceitar a reserva (PENDENTE -> CONFIRMADA)
+//confirmação dupla do Eduardo: a venda só é concluída quando o VENDEDOR e o COMPRADOR confirmam
+//- vendedor: POST /confirmar  -> confirmar_venda   (aceita a reserva: PENDENTE -> CONFIRMADA)
+//- comprador: POST /confirmar-recebimento -> confirmar_compra (recebeu e pagou no encontro)
+//quando as duas confirmações existem, o finalizando_compra (do Eduardo) conclui a venda: tira das listas
+//de pendentes, marca como concluida e conta a compra e a venda. a ordem não importa
+
+//rota pro vendedor confirmar (aceitar) a reserva
 
 app.post("/api/reservas/:id/confirmar", exigir_login, (req, res) => {
 
@@ -1016,19 +1024,17 @@ app.post("/api/reservas/:id/confirmar", exigir_login, (req, res) => {
     if(t.confirmacao_vendedor)
         return res.status(409).json({ erro: { codigo: "JA_CONFIRMADA", mensagem: "Essa reserva já foi confirmada." } });
 
-    //o aceitarReserva do serviço da Helo marca a confirmação do vendedor e salva no banco (gancho)
-    const resultado = servico_vendedor.aceitarReserva(eu, t);
-
-    if(!resultado.sucesso)
-        return res.status(409).json({ erro: { codigo: "CONFIRMACAO_RECUSADA", mensagem: resultado.mensagem } });
+    //confirmar_venda do Eduardo: marca a confirmação do vendedor e, se o comprador já confirmou, conclui a venda
+    eu.confirmar_venda(t);
+    salvar();
 
     res.json(reserva_json(t));
 })
 
-//rota pro vendedor marcar a reserva como paga (PENDENTE ou CONFIRMADA -> CONCLUIDA)
-//quem garante que recebeu o dinheiro é o vendedor, então não é responsabilidade do cliente
+//rota pro comprador confirmar que recebeu o produto e pagou no encontro
+//só o próprio comprador confirma: ninguém confirma no lugar dele
 
-app.post("/api/reservas/:id/concluir", exigir_login, (req, res) => {
+app.post("/api/reservas/:id/confirmar-recebimento", exigir_login, (req, res) => {
 
     const eu: usuario = res.locals.usuario;
     const t = achar_reserva(eu, String(req.params.id));
@@ -1036,30 +1042,25 @@ app.post("/api/reservas/:id/concluir", exigir_login, (req, res) => {
     if(!t)
         return res.status(404).json({ erro: { codigo: "NAO_ENCONTRADO", mensagem: "Reserva não encontrada." } });
 
-    if(t.vendedor !== eu)
-        return res.status(403).json({ erro: { codigo: "SEM_PERMISSAO", mensagem: "Só o vendedor pode marcar a reserva como paga." } });
+    if(t.comprador !== eu)
+        return res.status(403).json({ erro: { codigo: "SEM_PERMISSAO", mensagem: "Só quem fez a reserva pode confirmar o recebimento." } });
 
     if(t.status !== "pendente")
         return res.status(409).json({ erro: { codigo: "RESERVA_FINALIZADA", mensagem: "Essa reserva já foi concluída ou cancelada." } });
 
-    //se ainda estava PENDENTE, marcar como paga já vale como aceitar
-    //(o serviço da Helo exige aceitar antes de marcar como retirada, então aceito primeiro)
-    if(!t.confirmacao_vendedor)
-        servico_vendedor.aceitarReserva(eu, t);
+    if(t.confirmacao_comprador)
+        return res.status(409).json({ erro: { codigo: "JA_CONFIRMADA", mensagem: "Você já confirmou o recebimento." } });
 
-    //o marcarComoRetirada do serviço da Helo finaliza a venda: conta a compra/venda, tira das listas de pendentes,
-    //marca como concluida e salva no banco (gancho)
-    const resultado = servico_vendedor.marcarComoRetirada(eu, t);
+    //confirmar_compra do Eduardo: marca a confirmação do comprador e, se o vendedor já confirmou, conclui a venda
+    eu.confirmar_compra(t);
+    salvar();
 
-    if(!resultado.sucesso)
-        return res.status(409).json({ erro: { codigo: "CONCLUSAO_RECUSADA", mensagem: resultado.mensagem } });
-
-    res.json(reserva_json(t)); //a transação continua no histórico, agora com status concluida
+    res.json(reserva_json(t)); //se concluiu, a transação continua no histórico com status concluida
 })
 
 //rota pra cancelar a reserva. o estoque volta pro produto
-//o cliente pode desistir e o vendedor pode cancelar à força, em qualquer momento antes de marcar como paga
-//(PENDENTE ou CONFIRMADA: depois de paga ou cancelada dá 409)
+//o cliente pode desistir e o vendedor pode cancelar à força enquanto a reserva está em andamento
+//(depois de concluída ou cancelada dá 409, e depois que o comprador confirmou o recebimento também)
 //decisão do grupo: o cliente pode cancelar mesmo depois de confirmada, porque o aluno pode ter um imprevisto e sair da faculdade
 
 app.post("/api/reservas/:id/cancelar", exigir_login, (req, res) => {
@@ -1072,6 +1073,10 @@ app.post("/api/reservas/:id/cancelar", exigir_login, (req, res) => {
 
     if(t.status !== "pendente")
         return res.status(409).json({ erro: { codigo: "RESERVA_FINALIZADA", mensagem: "Essa reserva já foi concluída ou cancelada." } });
+
+    //o comprador já disse que recebeu: cancelar agora devolveria ao estoque um produto que já foi entregue
+    if(t.confirmacao_comprador)
+        return res.status(409).json({ erro: { codigo: "JA_RECEBIDA", mensagem: "O comprador já confirmou o recebimento dessa reserva." } });
 
     //cancelar_reserva: tira das listas, para o timer de expiração, devolve a quantidade pro estoque e marca como cancelada
     if(t.vendedor === eu) {

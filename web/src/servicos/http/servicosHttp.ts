@@ -73,6 +73,8 @@ interface api_reserva {
   quantidade: number;
   precoUnitario: number;
   status: string;
+  confirmadaPeloVendedor: boolean;
+  confirmadaPeloCliente: boolean;
   criadaEm: string | null;
   expiraEm: string | null;
   finalizadaEm: string | null;
@@ -260,6 +262,8 @@ export function criarServicosHttp(base_url: string): Servicos {
       horario: r.horarioRetirada ?? criada,
       observacao: r.observacao ?? undefined,
       status: r.status as StatusReserva,
+      confirmadaPeloVendedor: r.confirmadaPeloVendedor,
+      confirmadaPeloCliente: r.confirmadaPeloCliente,
       criadaEm: criada,
       expiraEm: r.expiraEm ?? criada,
       atualizadaEm: r.finalizadaEm ?? criada,
@@ -504,8 +508,9 @@ export function criarServicosHttp(base_url: string): Servicos {
       },
 
       //só o vendedor: marca como paga
-      async concluir(id) {
-        return para_reserva(await chamar<api_reserva>("POST", "/reservas/" + id + "/concluir"));
+      //o comprador confirma o recebimento (confirmar_compra do Eduardo, lá na API)
+      async confirmarRecebimento(id) {
+        return para_reserva(await chamar<api_reserva>("POST", "/reservas/" + id + "/confirmar-recebimento"));
       },
     },
 

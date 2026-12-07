@@ -286,8 +286,8 @@ export function CardReserva({ r, visao }: { r: ReservaDetalhada; visao: "cliente
 
 const ETAPAS = [
   { status: StatusReserva.PENDENTE, rotulo: "Reserva enviada", texto: "Aguardando o vendedor aceitar" },
-  { status: StatusReserva.CONFIRMADA, rotulo: "Confirmada", texto: "Vá ao ponto de retirada no horário" },
-  { status: StatusReserva.CONCLUIDA, rotulo: "Retirada", texto: "Pagamento e entrega feitos no encontro" },
+  { status: StatusReserva.CONFIRMADA, rotulo: "Confirmada pelo vendedor", texto: "Vá ao ponto de retirada e pague no encontro" },
+  { status: StatusReserva.CONCLUIDA, rotulo: "Recebida", texto: "Você confirmou que recebeu e pagou" },
 ];
 
 type EstadoEtapa = "feito" | "atual" | "futuro" | "negativo";

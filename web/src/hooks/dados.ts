@@ -93,7 +93,7 @@ export const useReservar = () => useAcao(api.reservas.reservar);
 export const useConfirmarReserva = () => useAcao(api.reservas.confirmar, { sucesso: "Reserva confirmada" });
 export const useRecusarReserva = () => useAcao(api.reservas.recusar, { sucesso: "Reserva recusada — estoque devolvido" });
 export const useCancelarReserva = () => useAcao(api.reservas.cancelar, { sucesso: "Reserva cancelada" });
-export const useConcluirReserva = () => useAcao(api.reservas.concluir, { sucesso: "Retirada concluída 🎉" });
+export const useConfirmarRecebimento = () => useAcao(api.reservas.confirmarRecebimento, { sucesso: "Recebimento confirmado — compra concluída 🎉" });
 
 // ---------- chat (polling simples, como sugerido para o MVP) ----------
 

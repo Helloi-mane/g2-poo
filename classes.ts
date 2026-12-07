@@ -783,17 +783,6 @@ class usuario{
         this.finalizando_compra(transacao);
     }
     
-    //o vendedor marca a reserva como paga: ele recebeu o pagamento, então a parte do comprador está cumprida
-    //finaliza a venda na hora, sem depender de o cliente confirmar nada
-    marcar_como_paga(transacao:transacao):boolean{
-        if(this.id_user != transacao.vendedor.id_user) return false;//só o vendedor pode
-        if(transacao.status !== "pendente") return false;//já concluída ou cancelada
-        transacao.confirmacao_vendedor = true;
-        transacao.confirmacao_comprador = true;//pagou = o comprador fez a parte dele
-        this.finalizando_compra(transacao);
-        return true;
-    }
-
     confirmar_venda(transacao:transacao):void{
         if(this.id_user != transacao.vendedor.id_user) return;
         transacao.confirmacao_vendedor = true;

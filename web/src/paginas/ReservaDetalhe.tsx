@@ -11,7 +11,7 @@ import type { ReservaDetalhada } from "../dominio/tipos";
 import {
   useAbrirConversa,
   useCancelarReserva,
-  useConcluirReserva,
+  useConfirmarRecebimento,
   useConfirmarReserva,
   useRecusarReserva,
   useReserva,
@@ -20,7 +20,7 @@ import { dataHora, descreverPonto, reais } from "../utils/formato";
 
 const TITULO_STATUS: Record<StatusReserva, { cliente: string; vendedor: string }> = {
   PENDENTE: { cliente: "Aguardando confirmação", vendedor: "Nova reserva para responder" },
-  CONFIRMADA: { cliente: "Reserva confirmada!", vendedor: "Reserva aceita — aguardando retirada" },
+  CONFIRMADA: { cliente: "Reserva confirmada!", vendedor: "Reserva aceita — aguardando o cliente confirmar" },
   CONCLUIDA: { cliente: "Retirada concluída", vendedor: "Venda concluída" },
   RECUSADA: { cliente: "Reserva recusada", vendedor: "Você recusou esta reserva" },
   CANCELADA: { cliente: "Reserva cancelada", vendedor: "Reserva cancelada" },
@@ -58,7 +58,7 @@ function Conteudo({ r, visao, voltar }: { r: ReservaDetalhada; visao: "cliente" 
   const confirmar = useConfirmarReserva();
   const recusar = useRecusarReserva();
   const cancelar = useCancelarReserva();
-  const concluir = useConcluirReserva();
+  const receber = useConfirmarRecebimento();
   const [perguntaCancelar, setPerguntaCancelar] = useState(false);
 
   const outro = visao === "cliente" ? r.vendedor : r.cliente;
@@ -174,10 +174,13 @@ function Conteudo({ r, visao, voltar }: { r: ReservaDetalhada; visao: "cliente" 
               <Botao variante="perigo" tamanho="lg" className="flex-1" onClick={() => setPerguntaCancelar(true)}>
                 Cancelar
               </Botao>
-              <Botao tamanho="lg" className="flex-[2] bg-sucesso! hover:brightness-95" onClick={() => concluir.mutate(r.id)} carregando={concluir.isPending}>
-                Marcar como paga
-              </Botao>
+              <p className="flex flex-[2] items-center text-sm text-secundario">A venda conclui quando o cliente confirmar que recebeu e pagou.</p>
             </div>
+          )}
+          {visao === "cliente" && r.status === StatusReserva.CONFIRMADA && (
+            <Botao tamanho="lg" className="mb-3 w-full bg-sucesso! hover:brightness-95" onClick={() => receber.mutate(r.id)} carregando={receber.isPending}>
+              Recebi e paguei
+            </Botao>
           )}
           {visao === "cliente" && (
             <div className="flex gap-3">

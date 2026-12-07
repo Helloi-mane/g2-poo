@@ -105,6 +105,9 @@ export interface Reserva {
   expiraEm: string; // ISO — só faz sentido enquanto PENDENTE
   atualizadaEm: string; // ISO
   canceladaPor?: "CLIENTE" | "VENDEDOR";
+  /** Confirmação dupla (Eduardo): a venda só conclui quando os dois confirmam. */
+  confirmadaPeloVendedor?: boolean;
+  confirmadaPeloCliente?: boolean;
 }
 
 export interface ReservaDetalhada extends Reserva {

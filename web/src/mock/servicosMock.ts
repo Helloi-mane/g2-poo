@@ -557,8 +557,8 @@ export function criarServicosMock(): Servicos {
         const quem = r?.vendedorId === u.id ? "VENDEDOR" : "CLIENTE";
         return transicionar(id, quem, [...STATUS_RESERVA_ATIVOS], StatusReserva.CANCELADA, "Reserva cancelada.");
       },
-      async concluir(id) {
-        return transicionar(id, "VENDEDOR", [StatusReserva.CONFIRMADA], StatusReserva.CONCLUIDA, "Retirada concluída. Obrigado! 💛");
+      async confirmarRecebimento(id) {
+        return transicionar(id, "CLIENTE", [StatusReserva.CONFIRMADA], StatusReserva.CONCLUIDA, "Recebi! Obrigado 💛");
       },
     },
 

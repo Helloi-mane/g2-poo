@@ -5,7 +5,7 @@ import { EstadoVazio, Segmentado, Skeleton } from "../../componentes/ui/Basicos"
 import { Botao } from "../../componentes/ui/Botao";
 import { StatusReserva } from "../../dominio/enums";
 import type { ReservaDetalhada } from "../../dominio/tipos";
-import { useConcluirReserva, useConfirmarReserva, useRecusarReserva, useReservasRecebidas } from "../../hooks/dados";
+import { useConfirmarReserva, useRecusarReserva, useReservasRecebidas } from "../../hooks/dados";
 
 type Aba = "pendentes" | "confirmadas" | "historico";
 
@@ -54,7 +54,6 @@ export default function ReservasRecebidas() {
 function ComAcoes({ r }: { r: ReservaDetalhada }) {
   const aceitar = useConfirmarReserva();
   const recusar = useRecusarReserva();
-  const concluir = useConcluirReserva();
   return (
     <div className="flex flex-col gap-2">
       <CardReserva r={r} visao="vendedor" />
@@ -69,9 +68,7 @@ function ComAcoes({ r }: { r: ReservaDetalhada }) {
         </div>
       )}
       {r.status === StatusReserva.CONFIRMADA && (
-        <Botao tamanho="sm" className="bg-sucesso! hover:brightness-95" onClick={() => concluir.mutate(r.id)} carregando={concluir.isPending}>
-          Marcar como paga
-        </Botao>
+        <p className="text-center text-[13px] text-secundario">A venda conclui quando o cliente confirmar que recebeu.</p>
       )}
     </div>
   );

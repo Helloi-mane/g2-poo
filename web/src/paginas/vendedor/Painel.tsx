@@ -73,7 +73,7 @@ export default function Painel() {
           <h2 className="mb-3 text-lg font-bold">Gerenciar</h2>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Atalho para="/minha-loja/produtos" Icone={Package} titulo="Produtos e estoque" texto={r ? `${r.produtosAtivos} ativos · ${r.produtosEsgotados} esgotados` : "…"} />
-            <Atalho para="/minha-loja/reservas" Icone={ClipboardList} titulo="Reservas recebidas" texto="Aceitar, recusar e concluir" />
+            <Atalho para="/minha-loja/reservas" Icone={ClipboardList} titulo="Reservas recebidas" texto="Aceitar e recusar" />
             <Atalho para="/minha-loja/pontos" Icone={MapPin} titulo="Pontos de venda" texto={`${u.perfilVendedor.pontosDeVenda.length} cadastrado(s)`} />
             <Atalho para="/minha-loja/relatorio" Icone={ChartColumn} titulo="Relatório de clientes" texto="Quem compra, quanto e quando" />
           </div>

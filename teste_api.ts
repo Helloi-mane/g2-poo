@@ -135,8 +135,9 @@ Deno.test("reservas: reservar, confirmar, pagar e cancelar", async () => {
     confere("estranho não vê", 404, (await caio.chamar("GET", "/reservas/" + r1.id)).status);
     confere("cliente não confirma", 403, (await bia.chamar("POST", "/reservas/" + r1.id + "/confirmar")).status);
     confere("vendedora confirma", "CONFIRMADA", (await ana.chamar("POST", "/reservas/" + r1.id + "/confirmar")).dados.status);
-    confere("cliente não marca como paga", 403, (await bia.chamar("POST", "/reservas/" + r1.id + "/concluir")).status);
-    confere("vendedora marca como paga", "CONCLUIDA", (await ana.chamar("POST", "/reservas/" + r1.id + "/concluir")).dados.status);
+    confere("vendedora não confirma pelo cliente", 403, (await ana.chamar("POST", "/reservas/" + r1.id + "/confirmar-recebimento")).status);
+    confere("rota antiga de marcar como paga não existe", 404, (await ana.chamar("POST", "/reservas/" + r1.id + "/concluir")).status);
+    confere("cliente confirma o recebimento: venda concluída", "CONCLUIDA", (await bia.chamar("POST", "/reservas/" + r1.id + "/confirmar-recebimento")).dados.status);
     confere("não cancela depois de paga", 409, (await bia.chamar("POST", "/reservas/" + r1.id + "/cancelar")).status);
 
     const r2 = (await bia.chamar("POST", "/reservas", { produtoId: prod.id, quantidade: 1 })).dados;
@@ -204,9 +205,13 @@ Deno.test("rotas da loja usando o serviço da Helo", async () => {
     confere("editar muda o nome", "Torta de limão", editado.nome);
     confere("editar muda o local", "Cantina", editado.pontoVenda);
 
-    //vendedora marca como paga direto, sem aceitar antes
+    //confirmação dupla do Eduardo, na ordem inversa: cliente confirma primeiro, a venda só conclui quando a vendedora confirma
     const r1 = (await bia.chamar("POST", "/reservas", { produtoId: prod.id, quantidade: 1 })).dados;
-    confere("pendente -> paga", "CONCLUIDA", (await ana.chamar("POST", "/reservas/" + r1.id + "/concluir")).dados.status);
+    const so_cliente = (await bia.chamar("POST", "/reservas/" + r1.id + "/confirmar-recebimento")).dados;
+    confere("só o cliente confirmou: continua pendente", ["PENDENTE", true, false], [so_cliente.status, so_cliente.confirmadaPeloCliente, so_cliente.confirmadaPeloVendedor]);
+    confere("cliente não confirma duas vezes", 409, (await bia.chamar("POST", "/reservas/" + r1.id + "/confirmar-recebimento")).status);
+    confere("não cancela depois que o cliente recebeu", "JA_RECEBIDA", (await ana.chamar("POST", "/reservas/" + r1.id + "/cancelar")).dados.erro.codigo);
+    confere("vendedora confirma: venda concluída", "CONCLUIDA", (await ana.chamar("POST", "/reservas/" + r1.id + "/confirmar")).dados.status);
 
     //vendedora cancela uma reserva aceita: o estoque volta
     const r2 = (await bia.chamar("POST", "/reservas", { produtoId: prod.id, quantidade: 2 })).dados;
@@ -230,7 +235,8 @@ Deno.test("relatório de clientes (classe da Ellen)", async () => {
     const prod = (await dani.chamar("POST", "/minha-loja/produtos", { ...BRIGADEIRO, nome: "Brownie", preco: 4, quantidade: 20 })).dados;
     for(const qtd of [2, 1, 3]) {
         const r = (await bia.chamar("POST", "/reservas", { produtoId: prod.id, quantidade: qtd })).dados;
-        await dani.chamar("POST", "/reservas/" + r.id + "/concluir");
+        await dani.chamar("POST", "/reservas/" + r.id + "/confirmar");
+        await bia.chamar("POST", "/reservas/" + r.id + "/confirmar-recebimento");
     }
     const c = (await caio.chamar("POST", "/reservas", { produtoId: prod.id, quantidade: 1 })).dados;
     await caio.chamar("POST", "/reservas/" + c.id + "/cancelar");
